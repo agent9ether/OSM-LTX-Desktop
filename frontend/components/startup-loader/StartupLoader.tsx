@@ -247,7 +247,7 @@ export function StartupLoader({
             role="status"
             aria-live="polite"
             aria-busy={!isReady && python?.error == null}
-            aria-label={python?.snapshot.statusLabel ?? 'LTX Desktop'}
+            aria-label={python?.snapshot.statusLabel ?? 'OSM Desktop'}
           >
             <EndpageLockup paused={!started} />
           </div>

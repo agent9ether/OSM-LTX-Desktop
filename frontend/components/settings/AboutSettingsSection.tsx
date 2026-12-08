@@ -195,13 +195,13 @@ export function AboutSettingsSection({
     <SettingsStack loose>
       <div className={contentStyles.aboutAppIntro}>
         <Text as="h3" variant="heading" size="sm">
-          LTX Desktop
+          OSM Desktop
         </Text>
         <Text as="p" variant="body" size="sm" className={contentStyles.textSecondary}>
           Version {appVersion || "…"}
         </Text>
         <Text as="p" variant="body" size="sm" className={contentStyles.apiKeysDescriptionLine}>
-          AI-powered video generation on your machine.
+          Open Source Media Desktop: AI-powered video generation on your machine. Based on LTX Desktop by Lightricks.
         </Text>
       </div>
 
@@ -246,7 +246,7 @@ export function AboutSettingsSection({
       <SettingsSubsection
         showDivider
         title="Software license"
-        description="LTX Desktop is licensed under the Apache License, Version 2.0."
+        description="OSM Desktop is a fork of LTX Desktop by Lightricks. Both are licensed under the Apache License, Version 2.0."
         descriptionClassName={contentStyles.apiKeysDescriptionLine}
         descriptionSize="sm"
       />

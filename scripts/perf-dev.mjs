@@ -27,7 +27,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BACKEND_DIR = path.join(ROOT, 'backend')
 const PERF_DIR = path.join(BACKEND_DIR, 'performance_runner')
 const APP_FOLDER_NAME = 'LTXDesktop' // must match electron/app-paths.ts
-const PORT = process.env.LTX_PORT || '41954'
+const PORT = process.env.LTX_PORT || '41964'
 const TOKEN = crypto.randomBytes(32).toString('base64url')
 
 // Same resolution as electron/app-paths.ts resolveUserDataPath(), so the headless

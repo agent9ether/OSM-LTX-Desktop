@@ -81,8 +81,8 @@ class LTXFastVideoPipeline:
     ) -> None:
         from ltx_core.loader import LoraPathStrengthAndSDOps
         from ltx_core.loader.sd_ops import LTXV_LORA_COMFY_RENAMING_MAP
-        from ltx_core.quantization.fp8_cast import build_policy as build_fp8_cast_policy
         from inference.fast_video_pipeline.distilled_skip_stage_2 import DistilledPipelineWithSkipStage2
+        from inference.gguf.policy import transformer_quantization
 
         self._checkpoint_path = checkpoint_path
         self._gemma_root = gemma_root
@@ -93,7 +93,7 @@ class LTXFastVideoPipeline:
         self._device = device
         self._offload_mode = offload_mode
         self._window_estimate_gib = window_estimate_gib
-        self._quantization = build_fp8_cast_policy(checkpoint_path) if device_supports_fp8(device) else None
+        self._quantization = transformer_quantization(checkpoint_path, fp8=device_supports_fp8(device))
         self._loras = loras or []
 
         lora_entries = [

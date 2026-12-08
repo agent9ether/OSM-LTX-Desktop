@@ -2,15 +2,15 @@
 
 LTX Desktop has three layers:
 
-- **Renderer (`frontend/`)**: TypeScript + React UI. It calls the local backend over HTTP at `http://localhost:41954` and talks to Electron through the preload bridge (`window.electronAPI`).
+- **Renderer (`frontend/`)**: TypeScript + React UI. It calls the local backend over HTTP at `http://localhost:41964` and talks to Electron through the preload bridge (`window.electronAPI`).
 - **Electron (`electron/`)**: TypeScript main process and preload. It owns the app lifecycle and OS integration (file dialogs, native export through ffmpeg, starting and managing the Python backend). The renderer is sandboxed (`contextIsolation: true`, `nodeIntegration: false`).
-- **Backend (`backend/`)**: Python + FastAPI local server. It orchestrates generation, model downloads, and GPU execution. It also serves the separate, authenticated [Remote](../README.md#remote) API on port `41955`. It calls external APIs only when API-backed features are used.
+- **Backend (`backend/`)**: Python + FastAPI local server. It orchestrates generation, model downloads, and GPU execution. It also serves the separate, authenticated [Remote](../README.md#remote) API on port `41965`. It calls external APIs only when API-backed features are used.
 
 ```mermaid
 graph TD
-  UI["Renderer (React + TS)"] -->|HTTP: localhost:41954| BE["Backend (FastAPI + Python)"]
+  UI["Renderer (React + TS)"] -->|HTTP: localhost:41964| BE["Backend (FastAPI + Python)"]
   UI -->|IPC via preload: window.electronAPI| EL["Electron main (TS)"]
-  PH["Phone (Remote app)"] -->|HTTP on LAN: 41955| BE
+  PH["Phone (Remote app)"] -->|HTTP on LAN: 41965| BE
   EL --> OS["OS integration (files, dialogs, ffmpeg, process mgmt)"]
   BE --> GPU["Local models + GPU (when supported)"]
   BE --> EXT["External APIs (only for API-backed features)"]

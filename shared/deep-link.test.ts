@@ -14,61 +14,61 @@ import {
 } from "./deep-link.ts";
 
 describe("parseDeepLink", () => {
-  it("parses ltxdesktop://fetcher/{tool} for shipped tools", () => {
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/t2v"), {
+  it("parses osmdesktop://fetcher/{tool} for shipped tools", () => {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/t2v"), {
       kind: "fetcher-tool",
       slug: "t2v",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/i2v"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/i2v"), {
       kind: "fetcher-tool",
       slug: "i2v",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/a2v"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/a2v"), {
       kind: "fetcher-tool",
       slug: "a2v",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/retake"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/retake"), {
       kind: "fetcher-tool",
       slug: "retake",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/extend"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/extend"), {
       kind: "fetcher-tool",
       slug: "extend",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/cozy-felt"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/cozy-felt"), {
       kind: "fetcher-tool",
       slug: "cozy-felt",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/dolly-in"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/dolly-in"), {
       kind: "fetcher-tool",
       slug: "dolly-in",
     });
   });
 
-  it("parses ltxdesktop://assets as a Home-shell destination", () => {
-    assert.deepEqual(parseDeepLink("ltxdesktop://assets"), {
+  it("parses osmdesktop://assets as a Home-shell destination", () => {
+    assert.deepEqual(parseDeepLink("osmdesktop://assets"), {
       kind: "home-shell",
       slug: "assets",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop:///assets"), {
+    assert.deepEqual(parseDeepLink("osmdesktop:///assets"), {
       kind: "home-shell",
       slug: "assets",
     });
-    assert.deepEqual(parseDeepLink("ltxdesktop://ASSETS"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://ASSETS"), {
       kind: "home-shell",
       slug: "assets",
     });
   });
 
   it("accepts an empty host form used by some senders", () => {
-    assert.deepEqual(parseDeepLink("ltxdesktop:///fetcher/i2v"), {
+    assert.deepEqual(parseDeepLink("osmdesktop:///fetcher/i2v"), {
       kind: "fetcher-tool",
       slug: "i2v",
     });
   });
 
   it("lowercases the slug", () => {
-    assert.deepEqual(parseDeepLink("ltxdesktop://fetcher/T2V"), {
+    assert.deepEqual(parseDeepLink("osmdesktop://fetcher/T2V"), {
       kind: "fetcher-tool",
       slug: "t2v",
     });
@@ -76,26 +76,26 @@ describe("parseDeepLink", () => {
 
   it("rejects other schemes, missing tools, extra segments, and unshipped slugs", () => {
     assert.equal(parseDeepLink("https://fetcher/t2v"), null);
-    assert.equal(parseDeepLink("ltxdesktop://home/t2v"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/assets"), null);
-    assert.equal(parseDeepLink("ltxdesktop://feature/assets"), null);
-    assert.equal(parseDeepLink("ltxdesktop://assets/extra"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/t2v/extra"), null);
-    assert.equal(parseDeepLink("ltxdesktop://projects/abc"), null);
+    assert.equal(parseDeepLink("osmdesktop://home/t2v"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/assets"), null);
+    assert.equal(parseDeepLink("osmdesktop://feature/assets"), null);
+    assert.equal(parseDeepLink("osmdesktop://assets/extra"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/t2v/extra"), null);
+    assert.equal(parseDeepLink("osmdesktop://projects/abc"), null);
     assert.equal(parseDeepLink("not a url"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/ic-lora"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/cozy"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/T2V_TOOL"), null);
-    assert.equal(parseDeepLink("ltxdesktop://fetcher/"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/ic-lora"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/cozy"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/T2V_TOOL"), null);
+    assert.equal(parseDeepLink("osmdesktop://fetcher/"), null);
   });
 
   it("strips wrapping quotes used on Windows argv", () => {
-    assert.deepEqual(parseDeepLink('"ltxdesktop://fetcher/t2v"'), {
+    assert.deepEqual(parseDeepLink('"osmdesktop://fetcher/t2v"'), {
       kind: "fetcher-tool",
       slug: "t2v",
     });
-    assert.deepEqual(parseDeepLink("'ltxdesktop://fetcher/i2v'"), {
+    assert.deepEqual(parseDeepLink("'osmdesktop://fetcher/i2v'"), {
       kind: "fetcher-tool",
       slug: "i2v",
     });
@@ -140,14 +140,14 @@ describe("findDeepLinkInArgv", () => {
         "/path/to/Electron",
         ".",
         "--inspect=9229",
-        "ltxdesktop://fetcher/t2v",
-        "ltxdesktop://fetcher/i2v",
+        "osmdesktop://fetcher/t2v",
+        "osmdesktop://fetcher/i2v",
       ]),
       { kind: "fetcher-tool", slug: "t2v" },
     );
     assert.equal(findDeepLinkInArgv(["/path/to/Electron", "."]), null);
     assert.deepEqual(
-      findDeepLinkInArgv(["LTX Desktop.exe", '"ltxdesktop://fetcher/i2v"']),
+      findDeepLinkInArgv(["OSM Desktop.exe", '"osmdesktop://fetcher/i2v"']),
       { kind: "fetcher-tool", slug: "i2v" },
     );
   });
@@ -155,7 +155,7 @@ describe("findDeepLinkInArgv", () => {
 
 describe("isDeepLinkIntentFresh", () => {
   it("drops intents at the TTL", () => {
-    const target = parseDeepLink("ltxdesktop://fetcher/t2v");
+    const target = parseDeepLink("osmdesktop://fetcher/t2v");
     assert.ok(target);
     const intent: DeepLinkIntent = {
       id: "1",

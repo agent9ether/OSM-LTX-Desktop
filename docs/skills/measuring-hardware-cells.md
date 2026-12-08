@@ -383,7 +383,7 @@ EOF
    - **Manual Apple Silicon launch**: Always prepend `backend/.venv/bin` to `PATH` so `ninja` is available to build the zero-copy `mpsgraph_zc` attention extension:
      ```bash
      cd backend
-     PATH="$PWD/.venv/bin:$PATH" LTX_APP_DATA_DIR=/tmp/ltx-meas LTX_PORT=41954 .venv/bin/python ltx2_server.py
+     PATH="$PWD/.venv/bin:$PATH" LTX_APP_DATA_DIR=/tmp/ltx-meas LTX_PORT=41964 .venv/bin/python ltx2_server.py
      ```
 2. **Select the right route and flags**:
    - Enable `highResVideoToVideo: true` in settings when testing `1440p` or `2160p` Video Edit (Retake/Extend) or IC-LoRA cells.

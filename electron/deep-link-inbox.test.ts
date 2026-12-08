@@ -54,7 +54,7 @@ describe("createDeepLinkInbox", () => {
       "Electron",
       ".",
       "--inspect=9229",
-      "ltxdesktop://fetcher/t2v",
+      "osmdesktop://fetcher/t2v",
     ]);
     const pending = inbox.take();
     assert.equal(pending?.target.kind, "fetcher-tool");
@@ -66,41 +66,41 @@ describe("createDeepLinkInbox", () => {
   });
 
   it("does not clear a queued intent when later argv has no link", () => {
-    const { inbox, secondInstance } = harness(["ltxdesktop://fetcher/t2v"]);
+    const { inbox, secondInstance } = harness(["osmdesktop://fetcher/t2v"]);
     secondInstance(["Electron", "."]);
     assert.equal(inbox.take()?.target.slug, "t2v");
   });
 
   it("latest-wins: take returns the newest intent and clears the inbox", () => {
     const { inbox, openUrl } = harness();
-    openUrl("ltxdesktop://fetcher/t2v");
-    openUrl("ltxdesktop://fetcher/i2v");
+    openUrl("osmdesktop://fetcher/t2v");
+    openUrl("osmdesktop://fetcher/i2v");
     assert.equal(inbox.take()?.target.slug, "i2v");
     assert.equal(inbox.take(), null);
   });
 
   it("expires unclaimed intents at take time", () => {
-    const { inbox, advance } = harness(["ltxdesktop://fetcher/t2v"]);
+    const { inbox, advance } = harness(["osmdesktop://fetcher/t2v"]);
     advance(DEEP_LINK_INTENT_TTL_MS);
     assert.equal(inbox.take(), null);
   });
 
   it("second-instance queues a link and focuses exactly once", () => {
     const session = harness();
-    session.secondInstance(["LTX Desktop.exe", "ltxdesktop://fetcher/i2v"]);
+    session.secondInstance(["OSM Desktop.exe", "osmdesktop://fetcher/i2v"]);
     assert.equal(session.inbox.take()?.target.slug, "i2v");
     assert.equal(session.windows, 1);
   });
 
   it("focuses an existing window when the second instance has no URL", () => {
     const session = harness();
-    session.secondInstance(["LTX Desktop.exe"]);
+    session.secondInstance(["OSM Desktop.exe"]);
     assert.equal(session.inbox.take(), null);
     assert.equal(session.windows, 1);
   });
 
   it("queues Assets as a Home-shell destination", () => {
-    const { inbox, published } = harness(["ltxdesktop://assets"]);
+    const { inbox, published } = harness(["osmdesktop://assets"]);
     const pending = inbox.take();
     assert.deepEqual(pending?.target, { kind: "home-shell", slug: "assets" });
     assert.equal(published.length, 1);

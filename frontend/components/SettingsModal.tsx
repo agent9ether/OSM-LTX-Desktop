@@ -608,7 +608,7 @@ export function SettingsScreen({
                 <SettingToggle
                   rowLayout="preference"
                   title="Anonymous analytics"
-                  description="Share anonymous usage data to help improve LTX Desktop. Only basic technical information is collected. Never personal data or generated content."
+                  description="Share anonymous usage data to help Lightricks improve LTX Desktop, the app OSM Desktop is based on. Only basic technical information is collected. Never personal data or generated content."
                   enabled={analyticsEnabled}
                   onToggle={handleToggleAnalytics}
                 />

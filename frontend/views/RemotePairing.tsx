@@ -329,10 +329,10 @@ export function RemotePairing() {
         <header className={styles.header}>
           <div className={styles.titleBlock}>
             <Text as="h1" variant="heading" size="xxl" align="center" className={styles.title}>
-              Remote control for LTX Desktop
+              Remote control for OSM Desktop
             </Text>
             <Text as="p" variant="body" size="md" align="center" className={styles.lead}>
-              Use LTX Desktop from your phone or another browser on the same
+              Use OSM Desktop from your phone or another browser on the same
               Wi‑Fi network as this computer.
             </Text>
           </div>

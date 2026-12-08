@@ -1,4 +1,4 @@
-import LtxLogo from "@/assets/home/icons/LTX-logo.svg?react";
+import OsmLogo from "@/assets/home/icons/OSM-logo.svg?react";
 import { paths } from "../../paths";
 import type { HomeSidebarActions } from "./home-sidebar-items";
 
@@ -19,7 +19,7 @@ export function HomeLogoButton({
       aria-label="Home"
       onClick={() => actions.goTo(paths.home, { clearActiveProject: true })}
     >
-      <LtxLogo className={logoClassName} title="LTX" />
+      <OsmLogo className={logoClassName} title="OSM Desktop" />
     </button>
   );
 }

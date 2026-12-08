@@ -98,8 +98,8 @@ class LTXIcLoraPipeline:
     ) -> None:
         from ltx_core.loader import LoraPathStrengthAndSDOps
         from ltx_core.loader.sd_ops import LTXV_LORA_COMFY_RENAMING_MAP
-        from ltx_core.quantization.fp8_cast import build_policy as build_fp8_cast_policy
         from ltx_pipelines.ic_lora import DEFAULT_IC_LORA_STAGES
+        from inference.gguf.policy import transformer_quantization
         from inference.ic_lora_pipeline.tiled_ic_lora_pipeline import TiledICLoraPipeline
 
         self._device = device
@@ -108,7 +108,7 @@ class LTXIcLoraPipeline:
         self._validate_lora_keys(lora_path)
         lora_entry = LoraPathStrengthAndSDOps(path=lora_path, strength=lora_strength, sd_ops=LTXV_LORA_COMFY_RENAMING_MAP)
         self._checkpoint_path = checkpoint_path
-        self._quantization = build_fp8_cast_policy(checkpoint_path) if device_supports_fp8(device) else None
+        self._quantization = transformer_quantization(checkpoint_path, fp8=device_supports_fp8(device))
         self.pipeline = TiledICLoraPipeline(
             model_paths=build_model_paths(
                 checkpoint_path,

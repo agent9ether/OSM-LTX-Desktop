@@ -1,4 +1,4 @@
-export const DEEP_LINK_SCHEME = "ltxdesktop";
+export const DEEP_LINK_SCHEME = "osmdesktop";
 export const DEEP_LINK_FETCHER_HOST = "fetcher";
 export const DEEP_LINK_INTENT_TTL_MS = 90 * 60 * 1000;
 
@@ -38,7 +38,7 @@ export const FETCHER_TOOL_SLUGS = [
 export type FetcherToolId = (typeof FETCHER_TOOL_SLUGS)[number];
 
 /** Home-shell destinations. These are not generation tools, so they are
- * `ltxdesktop://{slug}` rather than `ltxdesktop://fetcher/{slug}`. */
+ * `osmdesktop://{slug}` rather than `osmdesktop://fetcher/{slug}`. */
 export const DEEP_LINK_SHELL_SLUGS = ["assets"] as const;
 export type DeepLinkShellSlug = (typeof DEEP_LINK_SHELL_SLUGS)[number];
 

@@ -1,11 +1,11 @@
-appId: com.lightricks.ltx-desktop
-productName: LTX Desktop
-copyright: Copyright © 2026 Lightricks
+appId: com.agent9ether.osm-desktop
+productName: OSM Desktop
+copyright: Copyright © 2026 OSM Desktop contributors. Based on LTX Desktop, Copyright © 2026 Lightricks
 
 protocols:
-  name: LTX Desktop
+  name: OSM Desktop
   schemes:
-    - ltxdesktop
+    - osmdesktop
 
 directories:
   output: release
@@ -68,12 +68,6 @@ win:
         - x64
   icon: resources/icon.ico
   artifactName: ${productName}-Setup.${ext}
-  azureSignOptions:
-    publisherName: Lightricks US Inc
-    endpoint: https://eus.codesigning.azure.net/
-    certificateProfileName: ltx-desktop-trusted
-    codeSigningAccountName: ltx-trusted
-    excludeEnvironmentCredential: true
 
 nsis:
   oneClick: false
@@ -84,7 +78,7 @@ nsis:
   installerHeaderIcon: resources/icon.ico
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: LTX Desktop
+  shortcutName: OSM Desktop
 
 mac:
   # Bundled numpy, scipy, and av wheels are built for macOS 14. On macOS 13 the
@@ -126,7 +120,7 @@ mac:
   category: public.app-category.video
   artifactName: ${productName}-${arch}.${ext}
   extendInfo:
-    NSMicrophoneUsageDescription: LTX Desktop needs the microphone to record audio for Audio to Video.
+    NSMicrophoneUsageDescription: OSM Desktop needs the microphone to record audio for Audio to Video.
 
 dmg:
   contents:
@@ -160,5 +154,5 @@ deb:
 
 publish:
   provider: github
-  owner: Lightricks
-  repo: ltx-desktop
+  owner: agent9ether
+  repo: OSM-LTX-Desktop

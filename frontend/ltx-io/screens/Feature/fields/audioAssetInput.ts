@@ -41,7 +41,7 @@ export const COULD_NOT_ADD_AUDIO_MESSAGE = "Could not add this audio.";
 export const AUDIO_FILE_TOO_LARGE_MESSAGE = "This file is too large.";
 export const VIDEO_HAS_NO_AUDIO_MESSAGE = "This video has no audio track.";
 export const VIDEO_AUDIO_UNSUPPORTED_MESSAGE =
-  "Extracting audio from video is only available in LTX Desktop.";
+  "Extracting audio from video is only available in OSM Desktop.";
 export const AUDIO_FILE_PATH_UNREADABLE_MESSAGE =
   "Could not read the dropped file path.";
 
