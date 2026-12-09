@@ -295,7 +295,13 @@ handler = build_initial_state(runtime_config, DEFAULT_APP_SETTINGS)
 auth_token = os.environ.get("LTX_AUTH_TOKEN", "")
 admin_token = os.environ.get("LTX_ADMIN_TOKEN", "")
 
-app = create_app(handler=handler, allowed_origins=DEFAULT_ALLOWED_ORIGINS, auth_token=auth_token, admin_token=admin_token)
+app = create_app(
+    handler=handler,
+    allowed_origins=DEFAULT_ALLOWED_ORIGINS,
+    auth_token=auth_token,
+    admin_token=admin_token,
+    mcp_connection_url=f"http://127.0.0.1:{runtime_config.backend_port}",
+)
 
 
 def precache_model_files(model_dir: Path) -> int:

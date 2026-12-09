@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -38,6 +39,7 @@ from _routes.feature_flags import router as feature_flags_router
 from _routes.settings import router as settings_router
 from _routes.ui_preferences import router as ui_preferences_router
 from _routes.remote import router as remote_status_router
+from osm_mcp.connection import BackendConnection, remove_connection_file, write_connection_file
 from api_types import HTTPErrorResponse
 from http_exception_handlers import install_http_exception_handlers
 from security_headers import install_security_headers
@@ -71,8 +73,13 @@ def create_app(
     title: str = "LTX-2 Video Generation Server",
     auth_token: str = "",
     admin_token: str = "",
+    mcp_connection_url: str | None = None,
 ) -> FastAPI:
-    """Create a configured FastAPI app bound to the provided handler."""
+    """Create a configured FastAPI app bound to the provided handler.
+
+    With ``mcp_connection_url``, the app publishes that URL and the auth token in the data
+    folder while it serves, so the ``osm_mcp`` bridge can reach it.
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -82,9 +89,17 @@ def create_app(
             raise RuntimeError("Desktop app is missing RemoteExposureController")
         controller.sync()
         handler.assistant.start()
+        data_dir = handler.config.app_data_dir
+        if mcp_connection_url is not None:
+            write_connection_file(
+                data_dir,
+                BackendConnection(url=mcp_connection_url, token=auth_token, pid=os.getpid()),
+            )
         try:
             yield
         finally:
+            if mcp_connection_url is not None:
+                remove_connection_file(data_dir, os.getpid())
             await handler.assistant.shutdown()
             handler.assistant_runtime.stop()
             controller.stop()

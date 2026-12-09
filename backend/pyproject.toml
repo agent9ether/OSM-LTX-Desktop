@@ -60,11 +60,18 @@ dependencies = [
     "opencv-python-headless>=4.8.0",
     "triton-windows; sys_platform == 'win32'",
     "triton; sys_platform == 'linux'",
+    "mcp>=1.20,<2",
 ]
 
 [tool.uv]
 # The Windows inference wheel above only supports the bundled CPython 3.13 runtime.
-environments = ["sys_platform != 'win32' or python_version == '3.13'"]
+# Only the platforms the app ships on. An open-ended "other OS" split makes every new
+# dependency fail to lock: torch has no wheels there.
+environments = [
+    "sys_platform == 'win32' and python_version == '3.13'",
+    "sys_platform == 'darwin'",
+    "sys_platform == 'linux'",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cu128"
