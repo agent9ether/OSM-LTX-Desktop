@@ -52,7 +52,7 @@ export function EndpageLockup({ still = false, paused = false, className, style 
         width="100%"
         isClickToPauseDisabled
         ariaRole="presentation"
-        ariaLabel="LTX Desktop"
+        ariaLabel="OSM Desktop"
       />
     ),
     [still, paused],

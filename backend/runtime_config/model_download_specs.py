@@ -20,7 +20,7 @@ from api_types import (
     LtxCatalogModelFamily,
     ModelCheckpointID,
 )
-from inference.layout import LTX_2_5_FAMILY_DIR, get_checkpoint_layout
+from inference.layout import LTX_2_5_FAMILY_DIR, PACKED_TRANSFORMER_SUFFIX, get_checkpoint_layout
 from runtime_config.ltx_api_text_encoder_ids import (
     LTX_2_5_API_PROMPT_EMBEDDING_MODEL,
     LtxApiPromptEmbeddingModel,
@@ -650,6 +650,25 @@ def _legacy_root_fallback_path(models_dir: Path, cp_id: ModelCheckpointID) -> Pa
     return models_dir / relative.name
 
 
+def _packed_transformer_path(models_dir: Path, cp_id: ModelCheckpointID) -> Path | None:
+    """OSM: a packed GGUF transformer standing in for an LTX 2.5 transformer checkpoint.
+
+    Matches ``ltx-2.5/<cp_id>*.osm.safetensors`` (e.g. ``ltx-2.5-22b-distilled-Q5_K_M.osm.safetensors``)
+    so the bf16 transformer can be deleted once a GGUF conversion is in place.
+    """
+    is_2_5_transformer = any(
+        model_id.startswith("ltx-2.5") and get_ltx_model_spec(model_id).model_cp == cp_id
+        for model_id in ALL_LTX_LOCAL_MODEL_IDS
+    )
+    if not is_2_5_transformer:
+        return None
+    family_dir = models_dir / LTX_2_5_FAMILY_DIR
+    if not family_dir.is_dir():
+        return None
+    matches = sorted(p for p in family_dir.glob(f"{cp_id}*{PACKED_TRANSFORMER_SUFFIX}") if p.is_file())
+    return matches[0] if matches else None
+
+
 def _cp_on_disk(path: Path, spec: ModelCheckpointSpec) -> bool:
     if spec.is_folder:
         return path.exists() and any(path.iterdir())
@@ -701,7 +720,9 @@ def is_cp_downloaded(models_dir: Path, cp_id: ModelCheckpointID) -> bool:
     if _cp_on_disk(resolve_model_path(models_dir, cp_id), spec):
         return True
     fallback = _legacy_root_fallback_path(models_dir, cp_id)
-    return fallback is not None and _cp_on_disk(fallback, spec)
+    if fallback is not None and _cp_on_disk(fallback, spec):
+        return True
+    return _packed_transformer_path(models_dir, cp_id) is not None
 
 
 def missing_checkpoints(
@@ -725,6 +746,9 @@ def get_existing_cp_path(models_dir: Path, cp_id: ModelCheckpointID) -> Path:
     fallback = _legacy_root_fallback_path(models_dir, cp_id)
     if fallback is not None and _cp_on_disk(fallback, spec):
         return fallback
+    packed = _packed_transformer_path(models_dir, cp_id)
+    if packed is not None:
+        return packed
     raise FileNotFoundError(f"Checkpoint not found: {cp_id} at {canonical}")
 
 

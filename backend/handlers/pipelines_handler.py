@@ -90,6 +90,7 @@ from state.app_state_types import (
 )
 
 if TYPE_CHECKING:
+    from inference.layout import ResolvedLtxModelPaths
     from runtime_config.runtime_config import RuntimeConfig
 
 logger = logging.getLogger(__name__)
@@ -182,8 +183,7 @@ class PipelinesHandler(StateHandlerBase):
         self._retake_pipeline_class = retake_pipeline_class
         self._runtime_device = get_device_type(self.config.device)
 
-    def _resolve_ltx_paths(self, model_id: LTXLocalModelId, gemma_root: str | None):
-        from inference.layout import ResolvedLtxModelPaths
+    def _resolve_ltx_paths(self, model_id: LTXLocalModelId, gemma_root: str | None) -> ResolvedLtxModelPaths:
         from runtime_config.ltx_runtime_paths import resolve_ltx_runtime_paths
         from state.app_settings import resolved_use_conv_vae
 
@@ -193,7 +193,23 @@ class PipelinesHandler(StateHandlerBase):
             gemma_root=gemma_root,
             use_conv_vae=resolved_use_conv_vae(self.state.app_settings),
         )
-        return paths
+        return self._with_transformer_override(paths, model_id)
+
+    def _with_transformer_override(self, paths: ResolvedLtxModelPaths, model_id: LTXLocalModelId) -> ResolvedLtxModelPaths:
+        """OSM: swap in the packed GGUF transformer from Settings for LTX 2.5 models."""
+        import dataclasses
+        from pathlib import Path
+
+        from inference.gguf.policy import is_packed_checkpoint
+
+        override = self.state.app_settings.ltx_transformer_path.strip()
+        if not override or not model_id.startswith("ltx-2.5"):
+            return paths
+        if not is_packed_checkpoint(override):
+            raise HTTPError(409, f"Transformer override must be an .osm.safetensors file: {override}")
+        if not Path(override).is_file():
+            raise HTTPError(409, f"Transformer override file not found: {override}")
+        return dataclasses.replace(paths, checkpoint_path=override)
 
     def _ensure_no_running_generation(self) -> None:
         match self.state.active_generation:
@@ -1201,9 +1217,9 @@ class PipelinesHandler(StateHandlerBase):
 
         if state is None:
             def _create() -> RetakePipelineState:
-                from ltx_core.quantization.fp8_cast import build_policy as build_fp8_cast_policy
+                from inference.gguf.policy import transformer_quantization
 
-                quantization = build_fp8_cast_policy(paths.checkpoint_path) if quantized else None
+                quantization = transformer_quantization(paths.checkpoint_path, fp8=quantized)
                 pipeline = self._retake_pipeline_class.create(
                     checkpoint_path=paths.checkpoint_path,
                     gemma_root=paths.gemma_root,

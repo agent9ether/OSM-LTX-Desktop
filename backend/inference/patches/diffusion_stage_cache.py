@@ -265,9 +265,21 @@ def _mark_free() -> None:
 _orig_transformer_ctx = DiffusionStage._transformer_ctx  # noqa: SLF001
 
 
+def _is_packed_gguf(stage: DiffusionStage) -> bool:
+    """OSM: a resident packed GGUF transformer is always cached within its generation.
+    It is small enough to stay resident on the cards that load it that way (see
+    ``gguf_resident_transformer``), and rebuilding it per stage would re-read it from disk.
+    """
+    from inference.gguf.policy import is_packed_checkpoint  # noqa: PLC0415
+
+    builder: object = getattr(stage, "_transformer_builder", None)
+    paths = builder.paths if isinstance(builder, SimpleBuilder) else ()
+    return any(is_packed_checkpoint(path) for path in paths)
+
+
 @contextmanager
 def _cached_transformer_ctx(self: DiffusionStage, **kwargs: object) -> Iterator[object]:
-    if not _enabled or not _cacheable(self):
+    if not (_enabled or _is_packed_gguf(self)) or not _cacheable(self):
         # A non-cacheable build (streaming stage, or the patch disabled) needs the
         # VRAM a still-resident cached transformer is holding. Evicting only on a
         # cache-key mismatch (below) never fires here -- this path never touches

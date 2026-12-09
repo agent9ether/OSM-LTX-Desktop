@@ -9,8 +9,8 @@ generation pipeline.
 
 ```mermaid
 flowchart LR
-  Phone["Phone browser<br/>Remote SPA"] -->|HTTP + Bearer| Remote["Remote FastAPI<br/>:41955"]
-  Desktop["Electron renderer<br/>Desktop UI"] -->|HTTP + local auth| Local["Desktop FastAPI<br/>:41954"]
+  Phone["Phone browser<br/>Remote SPA"] -->|HTTP + Bearer| Remote["Remote FastAPI<br/>:41965"]
+  Desktop["Electron renderer<br/>Desktop UI"] -->|HTTP + local auth| Local["Desktop FastAPI<br/>:41964"]
   Desktop -->|remote status/settings| Local
   Remote --> Shared["Shared AppHandler"]
   Local --> Shared
@@ -24,16 +24,16 @@ The two HTTP servers use different ports:
 
 | Surface | Purpose |
 | --- | --- |
-| `:41954` | Full Desktop backend and Desktop-only controls |
-| `:41955` | Authenticated, allowlisted phone surface |
-| `:41954/api/remote/status` | Desktop control-plane status for the Remote server |
+| `:41964` | Full Desktop backend and Desktop-only controls |
+| `:41965` | Authenticated, allowlisted phone surface |
+| `:41964/api/remote/status` | Desktop control-plane status for the Remote server |
 
 The phone opens a dedicated pairing route. The one-time grant lives in the
 query string so QR scanners and macOS/`open` / Electron `openExternal` keep
 it (fragments are often dropped before JavaScript runs):
 
 ```text
-http://<lan-address>:41955/pairing?t=<one-time-grant>
+http://<lan-address>:41965/pairing?t=<one-time-grant>
 ```
 
 The Remote server disables uvicorn access logs. `origin_url()` strips query
@@ -43,7 +43,7 @@ to `/`.
 
 `/api/remote/status` is not the phone API. It tells Desktop whether the
 separate Remote server is permitted, starting, serving, or failed. Desktop
-also lists and revokes paired devices on `:41954`:
+also lists and revokes paired devices on `:41964`:
 
 - `GET /api/remote/devices`
 - `POST /api/remote/devices/{device_id}/revoke`
@@ -97,10 +97,10 @@ The Remote server exposes only the Explore surface:
   - `GET` and `PUT /selection`, the model choice shared with Desktop, and
     read-only `GET /models`.
 
-  Assistant model download and delete stay on `:41954`.
+  Assistant model download and delete stay on `:41964`.
 - Bundled Remote SPA assets.
 
-These stay off `:41955`:
+These stay off `:41965`:
 
 - Settings and shutdown.
 - Desktop path ingest (`POST /api/assets`).

@@ -75,9 +75,8 @@ class LTXa2vPipeline:
     ) -> None:
         from ltx_core.loader import LoraPathStrengthAndSDOps
         from ltx_core.loader.sd_ops import LTXV_LORA_COMFY_RENAMING_MAP
-        from ltx_core.quantization.fp8_cast import build_policy as build_fp8_cast_policy
-
         from inference.a2v_pipeline.distilled_a2v_pipeline import DistilledA2VPipeline
+        from inference.gguf.policy import transformer_quantization
 
         self._window_estimate_gib = window_estimate_gib
         lora_entries = [
@@ -96,7 +95,7 @@ class LTXa2vPipeline:
             spatial_upsampler_path=upsampler_path,
             loras=lora_entries,
             device=device,
-            quantization=build_fp8_cast_policy(checkpoint_path) if device_supports_fp8(device) else None,
+            quantization=transformer_quantization(checkpoint_path, fp8=device_supports_fp8(device)),
             offload_mode=offload_mode,
         )
 

@@ -1,14 +1,13 @@
 {
-  "name": "ltx-desktop",
+  "name": "osm-desktop",
   "version": "1.3.3",
-  "description": "LTX-2 Video Generation - Desktop App",
+  "description": "OSM Desktop (Open Source Media Desktop) - a fork of LTX Desktop for local AI video generation",
   "type": "module",
   "main": "dist-electron/main.js",
   "author": {
-    "name": "Lightricks",
-    "email": "ltx-desktop-dev@lightricks.com"
+    "name": "OSM Desktop contributors"
   },
-  "homepage": "https://github.com/Lightricks/LTX-Desktop",
+  "homepage": "https://github.com/agent9ether/OSM-LTX-Desktop",
   "license": "Apache-2.0",
   "private": true,
   "packageManager": "pnpm@10.30.3",
@@ -37,7 +36,7 @@
     "build:frontend": "vite build && pnpm build:remote",
     "build:remote": "vite build --config vite.remote.config.ts",
     "start:unpacked:mac": "open release/mac-arm64/LTX\\ Desktop.app",
-    "start:unpacked:win": "powershell -Command \"& '.\\release\\win-unpacked\\LTX Desktop.exe'\""
+    "start:unpacked:win": "powershell -Command \"& '.\\release\\win-unpacked\\OSM Desktop.exe'\""
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

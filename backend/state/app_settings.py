@@ -148,6 +148,9 @@ class AppSettings(SettingsBaseModel):
     locked_seed: int = 42
     models_dir: str = ""
     active_ltx_model_id: LTXLocalModelId | None = None
+    # OSM: absolute path of a packed GGUF LTX 2.5 transformer (``*.osm.safetensors``) used instead of
+    # the bf16 checkpoint. Empty = the bf16 checkpoint.
+    ltx_transformer_path: str = ""
     # None = platform default (Mac on, CUDA/Linux off). An explicit bool is a user override.
     use_conv_vae: bool | None = None
     nag_scale: float = DEFAULT_NAG_SCALE
@@ -267,6 +270,7 @@ class SettingsResponse(SettingsBaseModel):
     locked_seed: int = 42
     models_dir: str = ""
     active_ltx_model_id: LTXLocalModelId | None = None
+    ltx_transformer_path: str = ""
     use_conv_vae: bool = False
     nag_scale: float = DEFAULT_NAG_SCALE
     show_nag_strength_controls: bool = False

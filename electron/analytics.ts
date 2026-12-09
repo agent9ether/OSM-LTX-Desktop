@@ -45,7 +45,8 @@ function tryAcquireIngest(): boolean {
 export function getAnalyticsState(): { analyticsEnabled: boolean; installationId: string } {
   const state = readAppState()
   return {
-    analyticsEnabled: state.analyticsEnabled !== false,
+    // OSM fork: telemetry goes to Lightricks, so it stays off until the user opts in.
+    analyticsEnabled: state.analyticsEnabled === true,
     installationId: state.installationId ?? '',
   }
 }
@@ -146,7 +147,7 @@ export async function sendAnalyticsEvent(
     const state = readAppState()
     if (!shouldDeliverAnalytics({
       dev: isDev,
-      enabled: state.analyticsEnabled !== false,
+      enabled: state.analyticsEnabled === true,
     })) return
     if (ingestAtCapacity()) return
 

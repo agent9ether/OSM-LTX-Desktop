@@ -1,0 +1,5 @@
+<svg viewBox="0 0 124 56" width="55" height="24" preserveAspectRatio="xMinYMid meet" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Temporary OSM Desktop wordmark. Replace with the official logo. -->
+<text x="0" y="44" fill="currentColor" font-family="'Segoe UI Black', 'Arial Black', 'Helvetica Neue', Arial, sans-serif" font-weight="900" font-size="54" letter-spacing="-2">osm</text>
+<circle cx="117" cy="38" r="6" fill="#FB923C"/>
+</svg>

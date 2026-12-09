@@ -1,3 +1,18 @@
+# OSM Desktop (Open Source Media Desktop)
+
+OSM Desktop is a community fork of [LTX Desktop](https://github.com/Lightricks/LTX-Desktop) by Lightricks, licensed under Apache-2.0. It is not affiliated with or endorsed by Lightricks. "LTX" and "LTX Desktop" are names of Lightricks.
+
+How this fork differs from upstream:
+
+- **Runs side by side with LTX Desktop.** Its own app ID, data folder (`%LOCALAPPDATA%\OSMDesktop`, `~/Library/Application Support/OSMDesktop`, `~/.local/share/OSMDesktop`), link scheme (`osmdesktop://`), and backend ports (`41964`, with Remote on `41965`).
+- **Updates come from this repository**, not from Lightricks releases.
+- **Usage analytics are off by default.** They go to Lightricks when enabled, so the app asks you to opt in.
+- **Planned:** an MCP server so Claude Code and Codex can drive generation, GGUF model support, and splitting work across two GPUs.
+
+The rest of this README is the upstream LTX Desktop documentation. The models still use the LTX-2 Community License.
+
+---
+
 # LTX Desktop
 
 [Features](#features) | [Download](#install) | [System requirements](#system-requirements) | [Guides](#guides) | [FAQ](https://ltx.io/ltx-desktop) | [Development](docs/DEVELOPMENT.md)

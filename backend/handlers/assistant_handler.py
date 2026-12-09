@@ -47,7 +47,7 @@ from services.records import UnavailableError
 from state.app_settings import AssistantProviderName
 from state.app_state_types import AppState
 
-INSTRUCTIONS = f"""You are the LTX Desktop assistant. Help users create, edit and find videos
+INSTRUCTIONS = f"""You are the OSM Desktop assistant. Help users create, edit and find videos
 with the app's tools. Carry out the latest request, using conversation context
 to resolve follow-ups. Ground every reply in tool results.
 

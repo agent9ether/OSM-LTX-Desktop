@@ -28,10 +28,10 @@ from typing import Any
 # --------------------------------------------------------------------------- #
 # 1. Backend location + GPU
 # --------------------------------------------------------------------------- #
-# The backend binds 127.0.0.1 on PORT (runtime_config/port_constant.py = 41954),
+# The backend binds 127.0.0.1 on PORT (runtime_config/port_constant.py = 41964),
 # overridable by the LTX_PORT env var (ltx2_server.py reads os.environ["LTX_PORT"]).
 # PERF_BASE_URL / PERF_GPU_INDEX let you point the suite elsewhere without edits.
-_PORT = os.environ.get("LTX_PORT") or "41954"
+_PORT = os.environ.get("LTX_PORT") or "41964"
 BASE_URL = os.environ.get("PERF_BASE_URL") or f"http://127.0.0.1:{_PORT}"
 HEALTH_PATH = "/health"                              # backend/_routes/health.py
 GPU_INDEX = int(os.environ.get("PERF_GPU_INDEX", "0"))  # nvidia-smi index of the 5090
@@ -68,7 +68,7 @@ def _app_data_dir() -> Path:
         base = os.path.expanduser("~/Library/Application Support")
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return Path(base) / "LTXDesktop"
+    return Path(base) / "OSMDesktop"
 
 
 # Where the backend writes its session logs (with tracebacks). The dashboard tails

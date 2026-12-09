@@ -143,7 +143,7 @@ function WeightsNeededCard({ lora }: { lora: CustomLoraItem }) {
     return (
       <PreflightCard
         title="Weights needed"
-        description={`The weights of "${lora.name}" are not on the computer. Add them in LTX Desktop.`}
+        description={`The weights of "${lora.name}" are not on the computer. Add them in OSM Desktop.`}
       >
         <span />
       </PreflightCard>

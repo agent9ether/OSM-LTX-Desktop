@@ -1,0 +1,201 @@
+"""Load OSM packed GGUF transformers through ltx-core's quantization hooks.
+
+``build_policy`` reads the packed checkpoint's ``osm_gguf`` header entry and returns a
+``QuantizationPolicy`` whose module operation swaps each listed ``nn.Linear`` for a :class:`GGUFLinear`
+holding the packed bytes. Weights load unchanged (``U8`` into ``U8``), so block streaming sizes its
+buffers from the swapped shell exactly as it does for fp8. LoRA fusion into packed weights is not
+implemented: the fuse rule raises a clear error instead of producing wrong weights.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from functools import lru_cache
+from pathlib import Path
+from typing import cast
+
+import torch
+from torch import nn
+
+from inference.gguf.dequant import dequantize
+from inference.gguf.format import QUANT_TYPES_BY_NAME
+from inference.gguf.pack import FORMAT_VERSION, OSM_GGUF_METADATA_KEY, PACKED_SUFFIX
+from ltx_core.loader.checkpoint import CheckpointReader
+from ltx_core.loader.module_ops import ModuleOps
+from ltx_core.loader.units import FuseRule
+from ltx_core.quantization.policy import QuantizationPolicy
+
+_AMBIGUOUS = ""
+
+
+class GGUFLinear(nn.Module):
+    """``nn.Linear`` whose weight stays GGML-quantized and is dequantized for each forward."""
+
+    in_features: int
+    out_features: int
+    qtype: str
+
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        qtype: str,
+        *,
+        bias: bool,
+        bias_dtype: torch.dtype,
+        device: torch.device | str | None = None,
+    ) -> None:
+        super().__init__()
+        quant = QUANT_TYPES_BY_NAME[qtype]
+        if in_features % quant.block_elems:
+            raise ValueError(f"in_features {in_features} is not a multiple of the {qtype} block size")
+        self.in_features = in_features
+        self.out_features = out_features
+        self.qtype = qtype
+        row_bytes = in_features // quant.block_elems * quant.block_bytes
+        self.weight = nn.Parameter(
+            torch.empty(out_features, row_bytes, dtype=torch.uint8, device=device), requires_grad=False
+        )
+        if bias:
+            self.bias = nn.Parameter(torch.empty(out_features, dtype=bias_dtype, device=device), requires_grad=False)
+        else:
+            self.register_parameter("bias", None)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        weight = dequantize(self.weight, self.qtype, (self.out_features, self.in_features), x.dtype)
+        stored_bias = cast(torch.Tensor | None, self.bias)
+        bias = stored_bias.to(x.dtype) if stored_bias is not None else None
+        return nn.functional.linear(x, weight, bias)
+
+    def extra_repr(self) -> str:
+        return f"in_features={self.in_features}, out_features={self.out_features}, qtype={self.qtype}"
+
+
+def is_packed_checkpoint(checkpoint_path: str | Path) -> bool:
+    """Whether ``checkpoint_path`` names an OSM packed GGUF transformer."""
+    return str(checkpoint_path).lower().endswith(PACKED_SUFFIX)
+
+
+@lru_cache(maxsize=4)
+def packed_layers(checkpoint_path: str) -> dict[str, tuple[str, int, int]]:
+    """Map each packed layer's checkpoint path (no ``.weight``) to ``(qtype, out_features, in_features)``."""
+    with CheckpointReader.open([Path(checkpoint_path)]) as reader:
+        metadata = reader.read_checkpoint_metadata()
+    entry: object = metadata.get(OSM_GGUF_METADATA_KEY)
+    if isinstance(entry, str):
+        entry = json.loads(entry)
+    fields = cast(dict[str, object], entry) if isinstance(entry, dict) else {}
+    raw_layers = fields.get("layers")
+    if not isinstance(raw_layers, dict):
+        raise ValueError(f"{checkpoint_path} is not an OSM packed GGUF checkpoint (no {OSM_GGUF_METADATA_KEY!r} entry)")
+    if fields.get("version") != FORMAT_VERSION:
+        raise ValueError(
+            f"{checkpoint_path} was packed by an older OSM (format {fields.get('version')!r}, need {FORMAT_VERSION}). "
+            "Convert the .gguf again with: python -m inference.gguf.pack <file.gguf>"
+        )
+    layers: dict[str, tuple[str, int, int]] = {}
+    for name, spec in cast(dict[str, object], raw_layers).items():
+        values = cast(list[object], spec) if isinstance(spec, list) else []
+        if len(values) != 3:
+            raise ValueError(f"malformed packed layer entry for {name!r} in {checkpoint_path}")
+        qtype, out_features, in_features = values
+        if not isinstance(qtype, str) or qtype not in QUANT_TYPES_BY_NAME:
+            raise ValueError(f"unsupported quant type for {name!r} in {checkpoint_path}")
+        if not isinstance(out_features, int) or not isinstance(in_features, int):
+            raise ValueError(f"malformed packed layer shape for {name!r} in {checkpoint_path}")
+        layers[name] = (qtype, out_features, in_features)
+    return layers
+
+
+def _suffix_index(layers: Mapping[str, tuple[str, int, int]]) -> dict[str, str]:
+    """Map every dotted suffix of each layer path to that path; a suffix shared by two layers maps to ``""``.
+    Model module names drop the checkpoint's ``model.diffusion_model.`` prefix, so lookups go by suffix.
+    """
+    index: dict[str, str] = {}
+    for path in layers:
+        parts = path.split(".")
+        for start in range(len(parts)):
+            suffix = ".".join(parts[start:])
+            index[suffix] = path if index.get(suffix, path) == path else _AMBIGUOUS
+    return index
+
+
+def _swap_op(checkpoint_path: str) -> ModuleOps:
+    layers = packed_layers(checkpoint_path)
+    index = _suffix_index(layers)
+
+    def swap(model: nn.Module) -> nn.Module:
+        replacements: list[tuple[nn.Module, str, nn.Linear, str]] = []
+        # Plain nn.Linear only: an already-swapped or subclassed layer is left alone.
+        linears: list[tuple[str, nn.Linear]] = [(str(n), m) for n, m in model.named_modules() if type(m) is nn.Linear]  # pyright: ignore
+        for name, module in linears:
+            match = index.get(name)
+            if not match:
+                if match == _AMBIGUOUS:
+                    raise ValueError(f"packed GGUF layer name {name!r} is ambiguous")
+                continue
+            qtype, out_features, in_features = layers[match]
+            if (module.out_features, module.in_features) != (out_features, in_features):
+                raise ValueError(
+                    f"{name!r} is {module.out_features}x{module.in_features} in the model but "
+                    f"{out_features}x{in_features} in the packed checkpoint"
+                )
+            parent_name, _, attribute = name.rpartition(".")
+            parent = model.get_submodule(parent_name) if parent_name else model
+            replacements.append((parent, attribute, module, qtype))
+        if not replacements:
+            raise ValueError(f"no model layer matched the packed GGUF layers of {checkpoint_path}")
+        for parent, attribute, linear, qtype in replacements:
+            bias = cast(torch.Tensor | None, linear.bias)
+            setattr(
+                parent,
+                attribute,
+                GGUFLinear(
+                    linear.in_features,
+                    linear.out_features,
+                    qtype,
+                    bias=bias is not None,
+                    bias_dtype=bias.dtype if bias is not None else torch.bfloat16,
+                    device=linear.weight.device,
+                ),
+            )
+        return model
+
+    return ModuleOps(
+        f"osm-gguf-swap:{Path(checkpoint_path).name}:{len(layers)}",
+        matcher=_has_transformer_blocks,
+        mutator=swap,
+    )
+
+
+def _has_transformer_blocks(model: nn.Module) -> bool:
+    return hasattr(model, "transformer_blocks")
+
+
+def _reject_lora(
+    key: str, _weight: torch.Tensor, _delta: torch.Tensor, _clean: Mapping[str, torch.Tensor]
+) -> Mapping[str, torch.Tensor]:
+    raise ValueError(
+        f"LoRAs cannot be applied to a GGUF transformer yet ({key!r}). "
+        "Switch the transformer back to bf16 in Settings to use LoRAs."
+    )
+
+
+GGUF_FUSE_RULE = FuseRule("osm-gguf", torch.bfloat16, _reject_lora)
+
+
+def build_policy(checkpoint_path: str | Path) -> QuantizationPolicy:
+    """Quantization policy that loads ``checkpoint_path``'s packed GGUF layers as :class:`GGUFLinear`."""
+    return QuantizationPolicy(sd_ops=(), module_ops=(_swap_op(str(checkpoint_path)),), fuse_rule=GGUF_FUSE_RULE)
+
+
+def transformer_quantization(checkpoint_path: str, *, fp8: bool) -> QuantizationPolicy | None:
+    """The policy for loading ``checkpoint_path``: GGUF for packed files, else fp8 cast when ``fp8``, else none."""
+    if is_packed_checkpoint(checkpoint_path):
+        return build_policy(checkpoint_path)
+    if fp8:
+        from ltx_core.quantization.fp8_cast import build_policy as build_fp8_cast_policy  # noqa: PLC0415
+
+        return build_fp8_cast_policy(checkpoint_path)
+    return None

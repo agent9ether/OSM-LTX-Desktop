@@ -31,9 +31,9 @@ import type { DeepLinkIntent } from '../shared/deep-link.ts'
 
 function logAppVersion(): void {
   if (!app.isPackaged) {
-    logger.info('[LTX Desktop] Running in development mode')
+    logger.info('[OSM Desktop] Running in development mode')
   } else {
-    logger.info(`[LTX Desktop] Version ${app.getVersion()}`)
+    logger.info(`[OSM Desktop] Version ${app.getVersion()}`)
   }
 }
 
