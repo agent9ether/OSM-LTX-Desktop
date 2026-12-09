@@ -14,7 +14,7 @@ import torch
 
 from runtime_config.device_calibration import RunMemoryBaseline, RunMemoryEnd
 import inference.run_peak as run_peak
-from services.gpu_info.gpu_info import GpuTelemetryPayload
+from services.gpu_info.gpu_info import GpuDevicePayload, GpuTelemetryPayload
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,10 @@ class _CudaDeviceProperties(Protocol):
 
 class _CudaDeviceIdentity(Protocol):
     uuid: object
+
+
+def _text(raw: bytes | str) -> str:
+    return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
 
 
 def nvml_uuid_for(cuda_uuid: str) -> str:
@@ -88,8 +92,7 @@ class GpuInfoImpl:
                     handle = pynvml.nvmlDeviceGetHandleByIndex(0)
                 else:
                     handle = pynvml.nvmlDeviceGetHandleByUUID(nvml_uuid_for(cuda_uuid))
-                raw_name = pynvml.nvmlDeviceGetName(handle)
-                name = raw_name.decode("utf-8", errors="replace") if isinstance(raw_name, bytes) else str(raw_name)
+                name = _text(pynvml.nvmlDeviceGetName(handle))
                 memory = pynvml.nvmlDeviceGetMemoryInfo(handle)
                 pynvml.nvmlShutdown()
                 return {
@@ -129,6 +132,53 @@ class GpuInfoImpl:
         except Exception:
             logger.warning("Failed to read the CUDA device UUID", exc_info=True)
             return None
+
+    def get_gpu_devices(self) -> list[GpuDevicePayload]:
+        try:
+            import pynvml  # type: ignore[reportMissingModuleSource]
+
+            pynvml.nvmlInit()
+        except Exception:
+            logger.debug("NVML unavailable; no GPU list", exc_info=True)
+            return []
+        try:
+            cuda_uuid = self._get_cuda_device_uuid() if self.get_cuda_available() else None
+            app_uuid = nvml_uuid_for(cuda_uuid) if cuda_uuid else None
+            devices: list[GpuDevicePayload] = []
+            for index in range(pynvml.nvmlDeviceGetCount()):
+                handle = pynvml.nvmlDeviceGetHandleByIndex(index)
+                uuid = _text(pynvml.nvmlDeviceGetUUID(handle))
+                memory = pynvml.nvmlDeviceGetMemoryInfo(handle)
+                # Load and temperature are optional: some drivers and
+                # virtualised cards refuse them, and the list is still useful.
+                try:
+                    utilization: int | None = int(pynvml.nvmlDeviceGetUtilizationRates(handle).gpu)
+                except Exception:
+                    utilization = None
+                try:
+                    temperature: int | None = int(
+                        pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
+                    )
+                except Exception:
+                    temperature = None
+                devices.append(
+                    {
+                        "index": index,
+                        "name": _text(pynvml.nvmlDeviceGetName(handle)),
+                        "uuid": uuid,
+                        "vram_mb": memory.total // (1024 * 1024),
+                        "vram_used_mb": memory.used // (1024 * 1024),
+                        "utilization_percent": utilization,
+                        "temperature_c": temperature,
+                        "used_by_app": uuid == app_uuid,
+                    }
+                )
+            return devices
+        except Exception:
+            logger.warning("Failed to list GPUs through NVML", exc_info=True)
+            return []
+        finally:
+            pynvml.nvmlShutdown()
 
     def get_cuda_available(self) -> bool:
         try:

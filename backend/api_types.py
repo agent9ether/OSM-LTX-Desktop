@@ -186,6 +186,23 @@ class GpuTelemetry(BaseModel):
     vramUsed: int
 
 
+class GpuDevice(BaseModel):
+    index: int
+    name: str
+    uuid: str
+    vram_mb: int
+    vram_used_mb: int
+    utilization_percent: int | None
+    temperature_c: int | None
+    used_by_app: bool
+
+
+class GpuDevicesResponse(BaseModel):
+    devices: list[GpuDevice]
+    # What sits in the app's GPU slot right now, e.g. "Video (ltx-2.5)"; None when empty.
+    loaded_model: str | None
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     models_loaded: bool

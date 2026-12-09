@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from runtime_config.device_calibration import RunMemoryBaseline, RunMemoryEnd
 import inference.run_peak as run_peak
+from services.gpu_info.gpu_info import GpuDevicePayload
 from services.interfaces import GpuTelemetryPayload
 
 
@@ -19,6 +20,7 @@ class FakeGpuInfo:
         self.available_ram_gb: int | None = None
         self.total_ram_bytes: int | None = None
         self.gpu_info: GpuTelemetryPayload = {"name": "Unknown", "vram": 0, "vramUsed": 0}
+        self.gpu_devices: list[GpuDevicePayload] = []
         self.free_vram_bytes: int | None = None
         self.live_allocated_bytes: int | None = None
         self.reserved_bytes: int | None = None
@@ -35,6 +37,9 @@ class FakeGpuInfo:
 
     def get_gpu_info(self) -> GpuTelemetryPayload:
         return self.gpu_info
+
+    def get_gpu_devices(self) -> list[GpuDevicePayload]:
+        return self.gpu_devices
 
     def get_cuda_available(self) -> bool:
         return self.cuda_available

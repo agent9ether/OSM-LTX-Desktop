@@ -1,0 +1,53 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  border-radius: 0.5rem;
+  border: 1px solid var(--semantic-bg-separator-primary);
+}
+
+.cardActive {
+  composes: card;
+  border-color: var(--semantic-bg-brand-primary-enabled);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+}
+
+.title {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--semantic-fg-primary);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-lg);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--semantic-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.loaded {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--semantic-fg-secondary);
+}
+
+.empty {
+  font-size: 0.875rem;
+  color: var(--semantic-fg-tertiary);
+}

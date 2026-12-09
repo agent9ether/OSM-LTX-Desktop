@@ -478,6 +478,8 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     getGpuInfo: makeEndpointClient(fetchImpl, '/api/gpu-info', 'get'),
 
+    getGpuDevices: makeEndpointClient(fetchImpl, '/api/gpu-devices', 'get'),
+
     getSettings: makeEndpointClient(fetchImpl, '/api/settings', 'get'),
 
     getPromptEnhancer: makeEndpointClient(fetchImpl, '/api/prompt-enhancer', 'get'),

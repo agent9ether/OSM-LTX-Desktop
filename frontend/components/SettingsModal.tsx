@@ -1,6 +1,7 @@
 import {
   Archive,
   Boxes,
+  Cpu,
   Info,
   KeyRound,
   Settings,
@@ -26,6 +27,7 @@ import { ApiKeySettingsBlock } from "./settings/ApiKeySettingsBlock";
 import { AboutSettingsSection } from "./settings/AboutSettingsSection";
 import { AssistantSettingsSection } from "./settings/AssistantSettingsSection";
 import { CudaPerformanceSection } from "./settings/CudaPerformanceSection";
+import { GpuMonitorSection } from "./settings/GpuMonitorSection";
 import { EnhanceSettingsSection } from "./settings/EnhanceSettingsSection";
 import { LegacyTextEncodingSection } from "./settings/LegacyTextEncodingSection";
 import { AssetsFolderSection } from "./settings/AssetsFolderSection";
@@ -373,6 +375,7 @@ export function SettingsScreen({
   const tabs = [
     { id: "general" as TabId, label: "General", icon: Settings },
     { id: "models" as TabId, label: "Models", icon: Boxes },
+    { id: "gpu" as TabId, label: "GPU", icon: Cpu },
     { id: "apiKeys" as TabId, label: "API Keys", icon: KeyRound },
     { id: "legacy" as TabId, label: "Legacy", icon: Archive },
     { id: "about" as TabId, label: "About", icon: Info },
@@ -873,6 +876,12 @@ export function SettingsScreen({
             </SettingsAnchorSection>
           )}
 
+
+          {showSection("gpu") && (
+            <SettingsAnchorSection title="GPU">
+              <GpuMonitorSection active={active} />
+            </SettingsAnchorSection>
+          )}
 
           {showSection("about") && (
             <SettingsAnchorSection

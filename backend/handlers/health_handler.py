@@ -5,11 +5,26 @@ from __future__ import annotations
 from threading import RLock
 from typing import TYPE_CHECKING
 
-from api_types import GpuInfoResponse, GpuTelemetry, HealthResponse, ModelStatusItem, MpsMemoryResponse
+from api_types import (
+    GpuDevice,
+    GpuDevicesResponse,
+    GpuInfoResponse,
+    GpuTelemetry,
+    HealthResponse,
+    ModelStatusItem,
+    MpsMemoryResponse,
+)
 from handlers.base import StateHandlerBase
 from handlers.models_handler import ModelsHandler
 from services.interfaces import GpuInfo
-from state.app_state_types import AppState, GpuSlot, VideoPipelineState
+from state.app_state_types import (
+    A2VPipelineState,
+    AppState,
+    GpuSlot,
+    ICLoraState,
+    RetakePipelineState,
+    VideoPipelineState,
+)
 
 if TYPE_CHECKING:
     from runtime_config.runtime_config import RuntimeConfig
@@ -74,6 +89,29 @@ class HealthHandler(StateHandlerBase):
             checkpoint_drive_type=self.config.checkpoint_drive_type,
             mps_pool_bytes=self._gpu.get_mps_pool_bytes(),
         )
+
+    def get_gpu_devices(self) -> GpuDevicesResponse:
+        return GpuDevicesResponse(
+            devices=[GpuDevice(**device) for device in self._gpu.get_gpu_devices()],
+            loaded_model=self._loaded_model_label(),
+        )
+
+    def _loaded_model_label(self) -> str | None:
+        """Plain name for whatever occupies the app's GPU slot."""
+        with self._lock:
+            slot = self.state.gpu_slot
+            if slot is None:
+                return None
+            content = slot.active_pipeline
+            if isinstance(content, VideoPipelineState):
+                return f"Video ({content.ltx_model_id})"
+            if isinstance(content, ICLoraState):
+                return f"IC-LoRA ({content.ltx_model_id})"
+            if isinstance(content, A2VPipelineState):
+                return f"Audio to video ({content.ltx_model_id})"
+            if isinstance(content, RetakePipelineState):
+                return f"Retake ({content.ltx_model_id})"
+            return "Image generation"
 
     def get_mps_memory(self) -> MpsMemoryResponse:
         """Read-only Apple Silicon MPS memory snapshot (torch-tracked / driver-allocated /

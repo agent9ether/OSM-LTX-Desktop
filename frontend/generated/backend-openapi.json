@@ -369,6 +369,17 @@
             ],
             "title": "Ltxapikey"
           },
+          "ltxTransformerPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ltxtransformerpath"
+          },
           "modelsDir": {
             "anyOf": [
               {
@@ -5951,6 +5962,96 @@
           }
         },
         "title": "GenerationSeedUpdate",
+        "type": "object"
+      },
+      "GpuDevice": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "used_by_app": {
+            "title": "Used By App",
+            "type": "boolean"
+          },
+          "utilization_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization Percent"
+          },
+          "uuid": {
+            "title": "Uuid",
+            "type": "string"
+          },
+          "vram_mb": {
+            "title": "Vram Mb",
+            "type": "integer"
+          },
+          "vram_used_mb": {
+            "title": "Vram Used Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "uuid",
+          "vram_mb",
+          "vram_used_mb",
+          "utilization_percent",
+          "temperature_c",
+          "used_by_app"
+        ],
+        "title": "GpuDevice",
+        "type": "object"
+      },
+      "GpuDevicesResponse": {
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/GpuDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "loaded_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded Model"
+          }
+        },
+        "required": [
+          "devices",
+          "loaded_model"
+        ],
+        "title": "GpuDevicesResponse",
         "type": "object"
       },
       "GpuInfoResponse": {
@@ -12715,6 +12816,11 @@
             "title": "Lockedseed",
             "type": "integer"
           },
+          "ltxTransformerPath": {
+            "default": "",
+            "title": "Ltxtransformerpath",
+            "type": "string"
+          },
           "modelsDir": {
             "default": "",
             "title": "Modelsdir",
@@ -17728,6 +17834,47 @@
         "summary": "Route Retry Generation",
         "tags": [
           "generations"
+        ]
+      }
+    },
+    "/api/gpu-devices": {
+      "get": {
+        "operationId": "route_gpu_devices_api_gpu_devices_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GpuDevicesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Gpu Devices",
+        "tags": [
+          "health"
         ]
       }
     },

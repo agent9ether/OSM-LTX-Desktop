@@ -2,6 +2,7 @@
 export type SettingsTabId =
   | "general"
   | "models"
+  | "gpu"
   | "apiKeys"
   | "legacy"
   | "about";
@@ -16,6 +17,7 @@ export type SettingsInitialReason = "geminiKeyRequired" | "ltxKeyRequired";
 const SETTINGS_TAB_IDS = new Set<SettingsTabId>([
   "general",
   "models",
+  "gpu",
   "apiKeys",
   "legacy",
   "about",

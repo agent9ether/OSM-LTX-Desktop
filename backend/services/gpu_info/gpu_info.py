@@ -13,8 +13,28 @@ class GpuTelemetryPayload(TypedDict):
     vramUsed: int
 
 
+class GpuDevicePayload(TypedDict):
+    """One NVIDIA card as NVML sees it. Live fields are None when the driver won't say."""
+
+    index: int
+    name: str
+    uuid: str
+    vram_mb: int
+    vram_used_mb: int
+    utilization_percent: int | None
+    temperature_c: int | None
+    used_by_app: bool
+
+
 class GpuInfo(Protocol):
     def get_gpu_info(self) -> GpuTelemetryPayload:
+        ...
+
+    def get_gpu_devices(self) -> list[GpuDevicePayload]:
+        """Every NVIDIA card in the machine, marking the one this app runs on.
+
+        Empty when NVML is unavailable (no NVIDIA driver, macOS).
+        """
         ...
 
     def get_cuda_available(self) -> bool:

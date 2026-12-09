@@ -1147,6 +1147,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gpu-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Gpu Devices */
+        get: operations["route_gpu_devices_api_gpu_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gpu-info": {
         parameters: {
             query?: never;
@@ -1966,6 +1983,8 @@ export interface components {
             lockedSeed?: number | null;
             /** Ltxapikey */
             ltxApiKey?: string | null;
+            /** Ltxtransformerpath */
+            ltxTransformerPath?: string | null;
             /** Modelsdir */
             modelsDir?: string | null;
             /** Mpsconv3Dasconv2Denabled */
@@ -3912,6 +3931,32 @@ export interface components {
             locked?: boolean | null;
             /** Seed */
             seed?: number | null;
+        };
+        /** GpuDevice */
+        GpuDevice: {
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Temperature C */
+            temperature_c: number | null;
+            /** Used By App */
+            used_by_app: boolean;
+            /** Utilization Percent */
+            utilization_percent: number | null;
+            /** Uuid */
+            uuid: string;
+            /** Vram Mb */
+            vram_mb: number;
+            /** Vram Used Mb */
+            vram_used_mb: number;
+        };
+        /** GpuDevicesResponse */
+        GpuDevicesResponse: {
+            /** Devices */
+            devices: components["schemas"]["GpuDevice"][];
+            /** Loaded Model */
+            loaded_model: string | null;
         };
         /** GpuInfoResponse */
         GpuInfoResponse: {
@@ -6195,6 +6240,11 @@ export interface components {
              * @default 42
              */
             lockedSeed: number;
+            /**
+             * Ltxtransformerpath
+             * @default
+             */
+            ltxTransformerPath: string;
             /**
              * Modelsdir
              * @default
@@ -9696,6 +9746,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Generation"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_gpu_devices_api_gpu_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GpuDevicesResponse"];
                 };
             };
             /** @description Client Error */
