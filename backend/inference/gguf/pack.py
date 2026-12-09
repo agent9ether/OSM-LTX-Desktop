@@ -25,11 +25,12 @@ import torch
 
 from inference.gguf.dequant import dequantize
 from inference.gguf.format import GGUFTensor, read_gguf
+from inference.layout import PACKED_TRANSFORMER_SUFFIX
 
 KEY_PREFIX = "model.diffusion_model."
 PACKED_BLOCK_PREFIX = "transformer_blocks."
 OSM_GGUF_METADATA_KEY = "osm_gguf"
-PACKED_SUFFIX = ".osm.safetensors"
+PACKED_SUFFIX = PACKED_TRANSFORMER_SUFFIX
 # 2: float tensors follow the bf16 checkpoint's dtypes (bf16, except fp32 modulation tables). Version 1
 # kept GGUF's fp32 biases and norms, which a resident (non-streaming) build does not cast.
 FORMAT_VERSION = 2

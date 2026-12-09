@@ -272,7 +272,7 @@ def _is_packed_gguf(stage: DiffusionStage) -> bool:
     """
     from inference.gguf.policy import is_packed_checkpoint  # noqa: PLC0415
 
-    builder = stage._transformer_builder  # noqa: SLF001
+    builder: object = getattr(stage, "_transformer_builder", None)
     paths = builder.paths if isinstance(builder, SimpleBuilder) else ()
     return any(is_packed_checkpoint(path) for path in paths)
 

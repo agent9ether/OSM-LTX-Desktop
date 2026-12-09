@@ -10,6 +10,10 @@ from typing import Literal, TypeAlias, assert_never
 # 2.5.1 patches use new filenames in the same dir — not a nested ltx-2.5.1/.
 LTX_2_5_FAMILY_DIR = Path("ltx-2.5")
 
+# OSM: a GGUF transformer converted by ``inference.gguf.pack``. A file named
+# ``<transformer cp id>*.osm.safetensors`` in the 2.5 family dir stands in for that transformer.
+PACKED_TRANSFORMER_SUFFIX = ".osm.safetensors"
+
 # Same ids as Desktop ``api_types.ModelCheckpointID``. Duplicated so this module
 # never imports ``api_types``.
 CheckpointId: TypeAlias = Literal[
