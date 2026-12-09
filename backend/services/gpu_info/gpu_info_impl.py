@@ -35,6 +35,15 @@ class _CudaDeviceProperties(Protocol):
     total_memory: int
 
 
+class _CudaDeviceIdentity(Protocol):
+    uuid: object
+
+
+def nvml_uuid_for(cuda_uuid: str) -> str:
+    """NVML names cards "GPU-<uuid>"; torch reports the bare uuid."""
+    return cuda_uuid if cuda_uuid.startswith(("GPU-", "MIG-")) else f"GPU-{cuda_uuid}"
+
+
 class GpuInfoImpl:
     """Wraps CUDA and MPS runtime queries."""
 
@@ -71,7 +80,14 @@ class GpuInfoImpl:
                 import pynvml  # type: ignore[reportMissingModuleSource]
 
                 pynvml.nvmlInit()
-                handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+                # NVML numbers every card in the machine and ignores
+                # CUDA_VISIBLE_DEVICES, so index 0 can be a card torch never
+                # uses. Look up the card torch actually runs on by its UUID.
+                cuda_uuid = self._get_cuda_device_uuid()
+                if cuda_uuid is None:
+                    handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+                else:
+                    handle = pynvml.nvmlDeviceGetHandleByUUID(nvml_uuid_for(cuda_uuid))
                 raw_name = pynvml.nvmlDeviceGetName(handle)
                 name = raw_name.decode("utf-8", errors="replace") if isinstance(raw_name, bytes) else str(raw_name)
                 memory = pynvml.nvmlDeviceGetMemoryInfo(handle)
@@ -101,6 +117,18 @@ class GpuInfoImpl:
             }
 
         return {"name": "Unknown", "vram": 0, "vramUsed": 0}
+
+    def _get_cuda_device_uuid(self) -> str | None:
+        """UUID of CUDA device 0 as torch sees it, or None when unknowable."""
+        try:
+            properties = cast(
+                _CudaDeviceIdentity,
+                torch.cuda.get_device_properties(0),  # type: ignore[reportUnknownMemberType]
+            )
+            return str(properties.uuid) or None
+        except Exception:
+            logger.warning("Failed to read the CUDA device UUID", exc_info=True)
+            return None
 
     def get_cuda_available(self) -> bool:
         try:
