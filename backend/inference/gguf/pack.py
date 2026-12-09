@@ -110,29 +110,33 @@ def pack_gguf(gguf_path: Path, out_path: Path | None = None) -> Path:
     header_bytes += b" " * (-len(header_bytes) % 8)
 
     partial = out.with_name(out.name + ".part")
-    with gguf_path.open("rb") as src, partial.open("wb") as dst:
-        dst.write(len(header_bytes).to_bytes(8, "little"))
-        dst.write(header_bytes)
-        for index, (_key, tensor, dtype, _shape, nbytes) in enumerate(entries):
-            src.seek(tensor.offset)
-            if dtype != "U8" and dtype != tensor.qtype.name:
-                values = _read_as(src, tensor, _TORCH_DTYPES[dtype])
-                dst.write(values.contiguous().view(torch.uint8).numpy().tobytes())
-            else:
-                remaining = nbytes
-                while remaining:
-                    chunk = src.read(min(_COPY_CHUNK, remaining))
-                    if not chunk:
-                        raise ValueError(f"{gguf_path} ended while copying {tensor.name!r}")
-                    dst.write(chunk)
-                    remaining -= len(chunk)
-            if index % 500 == 0:
-                print(f"  {index + 1}/{len(entries)} tensors", flush=True)
-        dst.flush()
-        os.fsync(dst.fileno())
-    expected = 8 + len(header_bytes) + offset
-    if partial.stat().st_size != expected:
-        raise ValueError(f"packed file is {partial.stat().st_size} bytes, expected {expected}")
+    try:
+        with gguf_path.open("rb") as src, partial.open("wb") as dst:
+            dst.write(len(header_bytes).to_bytes(8, "little"))
+            dst.write(header_bytes)
+            for index, (_key, tensor, dtype, _shape, nbytes) in enumerate(entries):
+                src.seek(tensor.offset)
+                if dtype != "U8" and dtype != tensor.qtype.name:
+                    values = _read_as(src, tensor, _TORCH_DTYPES[dtype])
+                    dst.write(values.contiguous().view(torch.uint8).numpy().tobytes())
+                else:
+                    remaining = nbytes
+                    while remaining:
+                        chunk = src.read(min(_COPY_CHUNK, remaining))
+                        if not chunk:
+                            raise ValueError(f"{gguf_path} ended while copying {tensor.name!r}")
+                        dst.write(chunk)
+                        remaining -= len(chunk)
+                if index % 500 == 0:
+                    print(f"  {index + 1}/{len(entries)} tensors", flush=True)
+            dst.flush()
+            os.fsync(dst.fileno())
+        expected = 8 + len(header_bytes) + offset
+        if partial.stat().st_size != expected:
+            raise ValueError(f"packed file is {partial.stat().st_size} bytes, expected {expected}")
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     shutil.move(str(partial), str(out))
     return out
 

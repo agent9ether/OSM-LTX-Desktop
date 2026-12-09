@@ -93,5 +93,14 @@ def dequantize(
     dequantizer = DEQUANTIZERS.get(qtype)
     if dequantizer is None:
         raise ValueError(f"no dequantizer for GGML type {qtype}")
+    rows = 1
+    for size in shape[:-1]:
+        rows *= size
+    expected = rows * (shape[-1] // quant.block_elems) * quant.block_bytes
+    if shape[-1] % quant.block_elems or packed.numel() != expected:
+        raise ValueError(
+            f"{qtype} data for shape {tuple(shape)} must be {expected} bytes "
+            f"(rows a multiple of {quant.block_elems}), got {packed.numel()}"
+        )
     blocks = packed.reshape(-1, quant.block_bytes)
     return dequantizer(blocks).to(dtype).reshape(shape)

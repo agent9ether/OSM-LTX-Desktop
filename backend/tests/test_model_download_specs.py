@@ -321,3 +321,62 @@ def test_catalog_item_visible_when_matching_family_installed(tmp_path: Path):
     assert catalog_item_visible_for_installed_ltx(["LTX-2.5"], tmp_path)
     assert not catalog_item_visible_for_installed_ltx(["LTX-2.3"], tmp_path)
     assert catalog_item_visible_for_installed_ltx(["LTX-2.3", "LTX-2.5"], tmp_path)
+
+
+# --- OSM: a packed GGUF transformer stands in for the 2.5 bf16 transformer --- #
+
+_PACKED_NAME = "ltx-2.5-22b-distilled-Q5_K_M.osm.safetensors"
+
+
+def _write_2_5_bundle_without_transformer(models_dir: Path) -> None:
+    spec = get_ltx_model_spec("ltx-2.5-22b-distilled")
+    for cp_id in (spec.upscale_cp, spec.video_vae_conv_cp, spec.audio_vae_cp):
+        assert cp_id is not None
+        path = resolve_model_path(models_dir, cp_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+
+
+def test_packed_gguf_alone_counts_as_installed_2_5_transformer(tmp_path: Path) -> None:
+    from runtime_config.model_download_specs import resolve_active_ltx_model_id
+
+    _write_2_5_bundle_without_transformer(tmp_path)
+    assert not is_cp_downloaded(tmp_path, "ltx-2.5-22b-distilled")
+    assert resolve_active_ltx_model_id(tmp_path, "ltx-2.5-22b-distilled") is None
+
+    packed = tmp_path / LTX_2_5_FAMILY_DIR / _PACKED_NAME
+    packed.write_bytes(b"x")
+
+    assert is_cp_downloaded(tmp_path, "ltx-2.5-22b-distilled")
+    assert resolve_active_ltx_model_id(tmp_path, "ltx-2.5-22b-distilled") == "ltx-2.5-22b-distilled"
+    assert get_existing_cp_path(tmp_path, "ltx-2.5-22b-distilled") == packed
+
+
+def test_bf16_transformer_wins_over_packed_gguf(tmp_path: Path) -> None:
+    _write_2_5_bundle_without_transformer(tmp_path)
+    (tmp_path / LTX_2_5_FAMILY_DIR / _PACKED_NAME).write_bytes(b"x")
+    bf16 = resolve_model_path(tmp_path, "ltx-2.5-22b-distilled")
+    bf16.write_bytes(b"x")
+
+    assert get_existing_cp_path(tmp_path, "ltx-2.5-22b-distilled") == bf16
+
+
+def test_packed_gguf_does_not_stand_in_for_other_checkpoints(tmp_path: Path) -> None:
+    family_dir = tmp_path / LTX_2_5_FAMILY_DIR
+    family_dir.mkdir(parents=True)
+    (family_dir / _PACKED_NAME).write_bytes(b"x")
+    (family_dir / "ltx-2.3-22b-distilled-1.1-Q5_K_M.osm.safetensors").write_bytes(b"x")
+
+    assert not is_cp_downloaded(tmp_path, "ltx-2.3-22b-distilled-1.1")
+    assert not is_cp_downloaded(tmp_path, "ltx-2.5-spatial-upscaler-x2-1.0")
+    with pytest.raises(FileNotFoundError):
+        get_existing_cp_path(tmp_path, "ltx-2.3-22b-distilled-1.1")
+
+
+def test_first_packed_gguf_by_name_is_chosen(tmp_path: Path) -> None:
+    family_dir = tmp_path / LTX_2_5_FAMILY_DIR
+    family_dir.mkdir(parents=True)
+    for name in ("ltx-2.5-22b-distilled-Q6_K.osm.safetensors", "ltx-2.5-22b-distilled-Q4_K_M.osm.safetensors"):
+        (family_dir / name).write_bytes(b"x")
+
+    assert get_existing_cp_path(tmp_path, "ltx-2.5-22b-distilled").name == "ltx-2.5-22b-distilled-Q4_K_M.osm.safetensors"

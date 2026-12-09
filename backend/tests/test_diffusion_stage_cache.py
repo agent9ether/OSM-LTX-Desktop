@@ -292,3 +292,27 @@ def test_patch_is_installed_on_a_real_stage_that_the_cache_accepts() -> None:
     assert DiffusionStage._transformer_ctx is dsc._cached_transformer_ctx  # noqa: SLF001
     assert dsc._cacheable(stage)  # noqa: SLF001
     assert dsc._cache_key(stage) == dsc._cache_key(twin)  # noqa: SLF001
+
+
+# --- OSM: packed GGUF transformers are cached even with the cache disabled --- #
+
+
+def test_packed_gguf_transformer_is_cached_even_when_disabled() -> None:
+    builder = _single_gpu_builder("model.osm.safetensors")
+    stage = _FakeStage(builder)
+    stage._transformer_builder = builder  # type: ignore[attr-defined]  # what _is_packed_gguf reads
+    dsc.set_enabled(False)
+
+    with dsc._cached_transformer_ctx(stage):
+        pass
+    with dsc._cached_transformer_ctx(stage):
+        pass
+
+    assert stage.build_count == 1, "stage 2 reuses the resident GGUF transformer"
+    assert dsc._cached_model is not None
+
+
+def test_stage_without_transformer_builder_is_not_treated_as_gguf() -> None:
+    stage = _FakeStage(_single_gpu_builder("model.osm.safetensors"))
+    assert not hasattr(stage, "_transformer_builder")
+    assert dsc._is_packed_gguf(stage) is False  # type: ignore[arg-type]
