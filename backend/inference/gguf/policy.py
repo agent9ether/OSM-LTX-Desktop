@@ -23,8 +23,10 @@ from inference.gguf.format import QUANT_TYPES_BY_NAME
 from inference.gguf.pack import FORMAT_VERSION, OSM_GGUF_METADATA_KEY, PACKED_SUFFIX
 from ltx_core.loader.checkpoint import CheckpointReader
 from ltx_core.loader.module_ops import ModuleOps
+from ltx_core.loader.sd_ops import SDOps
 from ltx_core.loader.units import FuseRule
 from ltx_core.quantization.policy import QuantizationPolicy
+from ltx_core.text_encoders.gemma.encoders.base_encoder import LTXGemmaTextEncoder
 
 _AMBIGUOUS = ""
 
@@ -147,19 +149,7 @@ def _swap_op(checkpoint_path: str) -> ModuleOps:
         if not replacements:
             raise ValueError(f"no model layer matched the packed GGUF layers of {checkpoint_path}")
         for parent, attribute, linear, qtype in replacements:
-            bias = cast(torch.Tensor | None, linear.bias)
-            setattr(
-                parent,
-                attribute,
-                GGUFLinear(
-                    linear.in_features,
-                    linear.out_features,
-                    qtype,
-                    bias=bias is not None,
-                    bias_dtype=bias.dtype if bias is not None else torch.bfloat16,
-                    device=linear.weight.device,
-                ),
-            )
+            _replace_with_gguf(parent, attribute, linear, qtype)
         return model
 
     return ModuleOps(
@@ -167,6 +157,67 @@ def _swap_op(checkpoint_path: str) -> ModuleOps:
         matcher=_has_transformer_blocks,
         mutator=swap,
     )
+
+
+def _replace_with_gguf(parent: nn.Module, attribute: str, linear: nn.Linear, qtype: str) -> None:
+    bias = cast(torch.Tensor | None, linear.bias)
+    setattr(
+        parent,
+        attribute,
+        GGUFLinear(
+            linear.in_features,
+            linear.out_features,
+            qtype,
+            bias=bias is not None,
+            bias_dtype=bias.dtype if bias is not None else torch.bfloat16,
+            device=linear.weight.device,
+        ),
+    )
+
+
+def text_encoder_swap_op(checkpoint_path: str, sd_ops: SDOps) -> ModuleOps:
+    """Swap every packed layer of a GGUF text encoder for a :class:`GGUFLinear`.
+
+    Gemma's module names are longer than its checkpoint keys, so suffix matching cannot find them.
+    ``sd_ops`` is the key renaming the encoder loads with; it maps each packed key to its exact
+    module. Every packed layer must be found: a missed one would load its bytes into a float layer.
+    Runs after ltx-core's own module op, which creates the Gemma model inside the encoder.
+    """
+    layers = packed_layers(checkpoint_path)
+    targets: dict[str, tuple[str, int, int]] = {}
+    for key, spec in layers.items():
+        model_key = sd_ops.apply_to_key(key + ".weight")
+        if model_key is None:
+            raise ValueError(f"the text encoder's key mapping drops packed layer {key!r}")
+        targets[model_key.removesuffix(".weight")] = spec
+
+    def swap(model: nn.Module) -> nn.Module:
+        for name, (qtype, out_features, in_features) in targets.items():
+            try:
+                module = model.get_submodule(name)
+            except AttributeError as exc:
+                raise ValueError(f"packed GGUF layer {name!r} is not in the text encoder") from exc
+            if type(module) is not nn.Linear:
+                raise ValueError(f"packed GGUF layer {name!r} is a {type(module).__name__}, not nn.Linear")
+            linear = module
+            if (linear.out_features, linear.in_features) != (out_features, in_features):
+                raise ValueError(
+                    f"{name!r} is {linear.out_features}x{linear.in_features} in the model but "
+                    f"{out_features}x{in_features} in the packed checkpoint"
+                )
+            parent_name, _, attribute = name.rpartition(".")
+            _replace_with_gguf(model.get_submodule(parent_name) if parent_name else model, attribute, linear, qtype)
+        return model
+
+    return ModuleOps(
+        f"osm-gguf-text-swap:{Path(checkpoint_path).name}:{len(targets)}",
+        matcher=_is_gemma_text_encoder,
+        mutator=swap,
+    )
+
+
+def _is_gemma_text_encoder(model: nn.Module) -> bool:
+    return isinstance(model, LTXGemmaTextEncoder)
 
 
 def _has_transformer_blocks(model: nn.Module) -> bool:

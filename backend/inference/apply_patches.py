@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, cast
 
 logger = logging.getLogger(__name__)
 
-_sageattention_runtime_fallback_logged = False
 _sdpa_wrapped = False
 
 
@@ -48,6 +46,8 @@ def apply_patches(*, smart_app_control_on: bool = False) -> bool:
     del _diffusion_stage_cache
     import inference.patches.gguf_resident_transformer as _gguf_resident_transformer  # pyright: ignore[reportUnusedImport]  # OSM: packed GGUF transformers stay resident instead of streaming
     del _gguf_resident_transformer
+    import inference.patches.gguf_text_encoder as _gguf_text_encoder  # pyright: ignore[reportUnusedImport]  # OSM: load packed GGUF Gemma text encoders
+    del _gguf_text_encoder
     import inference.patches.diffvae_decode_vram as _diffvae_decode_vram  # pyright: ignore[reportUnusedImport]  # Remove once upstream decode tiling is confirmed sufficient (E1)
     del _diffvae_decode_vram
     import inference.patches.natten_libnatten_gate as _natten_libnatten_gate  # pyright: ignore[reportUnusedImport]  # Remove once ltx-core natten_available checks HAS_LIBNATTEN
@@ -74,52 +74,11 @@ def apply_patches(*, smart_app_control_on: bool = False) -> bool:
 
     try:
         from sageattention import sageattn  # type: ignore[reportMissingImports]
-        import torch
         import torch.nn.functional as F
 
-        _original_sdpa = F.scaled_dot_product_attention
+        from inference.sage_sdpa import build_sage_sdpa
 
-        _SAGE_SUPPORTED_HEADDIMS = {64, 96, 128}
-
-        @torch.compiler.disable(recursive=True)  # type: ignore[reportUntypedFunctionDecorator]
-        def _sageattn_call(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, is_causal: bool) -> torch.Tensor:
-            # torch.compile must not trace into sageattn's Python internals (quant.py,
-            # core.py): it bakes the current call's shapes into the compiled graph's
-            # guards, which then hard-fails (ConstraintViolationError) on any later call
-            # with different video/audio dimensions. Disabling keeps this call eager —
-            # a graph break here, not a recompile — while the surrounding transformer
-            # forward stays compiled.
-            return cast(torch.Tensor, sageattn(query, key, value, is_causal=is_causal, tensor_layout="HND"))  # type: ignore[reportUnnecessaryCast]
-
-        def patched_sdpa(
-            query: torch.Tensor,
-            key: torch.Tensor,
-            value: torch.Tensor,
-            attn_mask: torch.Tensor | None = None,
-            dropout_p: float = 0.0,
-            is_causal: bool = False,
-            scale: float | None = None,
-            **kwargs: Any,
-        ) -> torch.Tensor:
-            global _sageattention_runtime_fallback_logged
-            try:
-                if (
-                    query.dim() == 4
-                    and attn_mask is None
-                    and dropout_p == 0.0
-                    and query.shape[-1] in _SAGE_SUPPORTED_HEADDIMS
-                ):
-                    return _sageattn_call(query, key, value, is_causal)
-                else:
-                    return _original_sdpa(query, key, value, attn_mask=attn_mask,
-                                         dropout_p=dropout_p, is_causal=is_causal, scale=scale, **kwargs)
-            except Exception:
-                if not _sageattention_runtime_fallback_logged:
-                    logger.warning("SageAttention failed during runtime; falling back to default attention", exc_info=True)
-                    _sageattention_runtime_fallback_logged = True
-                return _original_sdpa(query, key, value, attn_mask=attn_mask,
-                                     dropout_p=dropout_p, is_causal=is_causal, scale=scale, **kwargs)
-
+        patched_sdpa = build_sage_sdpa(sageattn, F.scaled_dot_product_attention)  # type: ignore[reportUnknownArgumentType]
         F.scaled_dot_product_attention = patched_sdpa
         _sdpa_wrapped = True
         logger.info("SageAttention enabled - attention operations will be faster")

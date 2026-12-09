@@ -380,3 +380,18 @@ def test_first_packed_gguf_by_name_is_chosen(tmp_path: Path) -> None:
         (family_dir / name).write_bytes(b"x")
 
     assert get_existing_cp_path(tmp_path, "ltx-2.5-22b-distilled").name == "ltx-2.5-22b-distilled-Q4_K_M.osm.safetensors"
+
+
+def test_packed_text_encoder_counts_as_installed_and_bf16_file_wins(tmp_path: Path) -> None:
+    encoder_cp = get_ltx_model_spec("ltx-2.5-22b-distilled").text_encoder_cp
+    family_dir = tmp_path / LTX_2_5_FAMILY_DIR
+    family_dir.mkdir(parents=True)
+    packed = family_dir / f"{encoder_cp}-Q5_K_M.osm.safetensors"
+    packed.write_bytes(b"x")
+
+    assert is_cp_downloaded(tmp_path, encoder_cp)
+    assert get_existing_cp_path(tmp_path, encoder_cp) == packed
+
+    bf16 = resolve_model_path(tmp_path, encoder_cp)
+    bf16.write_bytes(b"x")
+    assert get_existing_cp_path(tmp_path, encoder_cp) == bf16

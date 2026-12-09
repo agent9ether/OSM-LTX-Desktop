@@ -97,7 +97,7 @@ def test_failed_conversion_leaves_no_output_or_partial_file(tmp_path: Path, monk
     def _boom(*_args: object) -> torch.Tensor:
         raise OSError("disk full")
 
-    monkeypatch.setattr(pack, "_read_as", _boom)
+    monkeypatch.setattr(pack, "_write_converted", _boom)
     with pytest.raises(OSError, match="disk full"):
         pack_gguf(source)
 
