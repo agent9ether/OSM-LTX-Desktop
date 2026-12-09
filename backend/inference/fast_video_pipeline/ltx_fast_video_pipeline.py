@@ -22,6 +22,7 @@ from inference.common import (
     build_model_paths,
     to_ltx_images,
 )
+from inference import helper_gpu
 from inference.device import device_supports_fp8
 from inference.common import PipelineTilingType
 
@@ -101,20 +102,31 @@ class LTXFastVideoPipeline:
             for path, scale in self._loras
         ]
 
+        model_paths = build_model_paths(
+            checkpoint_path,
+            gemma_root,
+            video_vae_path=video_vae_path,
+            audio_vae_path=audio_vae_path,
+            duration_head_path=duration_head_path,
+        )
         self.pipeline = DistilledPipelineWithSkipStage2(
-            model_paths=build_model_paths(
-                checkpoint_path,
-                gemma_root,
-                video_vae_path=video_vae_path,
-                audio_vae_path=audio_vae_path,
-                duration_head_path=duration_head_path,
-            ),
+            model_paths=model_paths,
             spatial_upsampler_path=upsampler_path,
             loras=lora_entries,
             device=device,
             quantization=self._quantization,
             offload_mode=self._offload_mode,
         )
+        # OSM: with a second big card, the text encoder and decoders live there and the
+        # transformer keeps this card to itself (see inference.helper_gpu).
+        self.helper_device = helper_gpu.helper_device_for(device)
+        if self.helper_device is not None:
+            helper_gpu.install(self.pipeline, model_paths, self.helper_device, encode_text=gemma_root is not None)
+
+    def helper_gpu_summary(self) -> str | None:
+        if self.helper_device is None:
+            return None
+        return helper_gpu.summary(self.pipeline)
 
     def _run_inference(
         self,

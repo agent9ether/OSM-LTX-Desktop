@@ -253,7 +253,8 @@ class GenerationHandler(StateHandlerBase):
         app_settings = self.state.app_settings
         conv_vae = resolved_use_conv_vae(app_settings, system=self.config.system)
         mps_conv3d_as_conv2d.set_enabled(app_settings.mps_conv3d_as_conv2d_enabled and conv_vae)
-        diffusion_stage_cache.evict()
+        # OSM: a two-GPU pipeline's transformer is kept (see diffusion_stage_cache).
+        diffusion_stage_cache.evict_between_generations()
         interrupt.clear()
         from inference.progress import configure_sink
 
@@ -308,7 +309,7 @@ class GenerationHandler(StateHandlerBase):
         # EXPERIMENTAL: see start_generation -- an API generation doesn't build a
         # local transformer itself, but evicting here still releases VRAM held by
         # a previous local generation's cached build.
-        diffusion_stage_cache.evict()
+        diffusion_stage_cache.evict_between_generations()
         interrupt.clear()
 
         self.state.active_generation = ApiGeneration(

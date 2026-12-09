@@ -3934,6 +3934,8 @@ export interface components {
         };
         /** GpuDevice */
         GpuDevice: {
+            /** App Role */
+            app_role?: ("video" | "helper") | null;
             /** Index */
             index: number;
             /** Name */
@@ -3955,6 +3957,8 @@ export interface components {
         GpuDevicesResponse: {
             /** Devices */
             devices: components["schemas"]["GpuDevice"][];
+            /** Helper Loaded */
+            helper_loaded?: string | null;
             /** Loaded Model */
             loaded_model: string | null;
         };

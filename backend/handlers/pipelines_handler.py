@@ -33,6 +33,7 @@ from handlers.video_resolution import (
     resolve_requested_home_edit_size,
 )
 from inference.ic_lora_tiling import IcLoraTiling
+from inference.patches import diffusion_stage_cache
 from inference.types import DEFAULT_EDIT_CONTEXT_MODE
 from runtime_config.model_download_specs import (
     IMG_GEN_MODEL_CP_ID,
@@ -328,6 +329,8 @@ class PipelinesHandler(StateHandlerBase):
             self._ensure_no_running_generation()
             self.state.gpu_slot = None
             self._assert_invariants()
+        # A two-GPU pipeline's transformer outlives its generation; it goes with the pipeline.
+        diffusion_stage_cache.evict()
         self._gpu_cleaner.cleanup()
 
     def park_image_generation_pipeline_on_cpu(self) -> None:
@@ -415,6 +418,9 @@ class PipelinesHandler(StateHandlerBase):
             # re-samples free VRAM right after this returns.
             del active
 
+        # A two-GPU pipeline's transformer outlives its generation; whatever loads next
+        # needs that VRAM (and the budget evict-retry re-samples free right after this).
+        diffusion_stage_cache.evict()
         if should_park_image_generation_pipeline:
             self.park_image_generation_pipeline_on_cpu()
         elif should_cleanup:

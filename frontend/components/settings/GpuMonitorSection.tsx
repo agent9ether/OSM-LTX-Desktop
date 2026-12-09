@@ -14,6 +14,12 @@ function formatGb(mb: number): string {
   return `${(mb / 1024).toFixed(1)} GB`;
 }
 
+function roleLabel(role: GpuDevices["devices"][number]["app_role"], usedByApp: boolean): string {
+  if (role === "video") return "Video model";
+  if (role === "helper") return "Text encoder + decoders";
+  return usedByApp ? "Used by OSM Desktop" : "Not used";
+}
+
 /** Live list of every NVIDIA card, marking the one OSM Desktop runs on. Polls only while shown. */
 export function GpuMonitorSection({ active }: { active: boolean }) {
   const [data, setData] = useState<GpuDevices | null>(null);
@@ -43,7 +49,7 @@ export function GpuMonitorSection({ active }: { active: boolean }) {
   return (
     <SettingsSubsection
       title="GPU Monitoring"
-      description="Every NVIDIA GPU in this computer, refreshed every 2 seconds. The highlighted card is the one OSM Desktop runs models on."
+      description="Every NVIDIA GPU in this computer, refreshed every 2 seconds. Highlighted cards are the ones OSM Desktop runs models on."
       descriptionClassName={contentStyles.apiKeysDescriptionLine}
       descriptionSize="sm"
     >
@@ -64,11 +70,11 @@ export function GpuMonitorSection({ active }: { active: boolean }) {
                 <span className={styles.title}>
                   GPU {device.index} · {device.name}
                 </span>
-                {device.used_by_app ? (
-                  <Badge appearance="brand" size="sm" text="Used by OSM Desktop" />
-                ) : (
-                  <Badge appearance="neutral" size="sm" text="Not used" />
-                )}
+                <Badge
+                  appearance={device.used_by_app ? "brand" : "neutral"}
+                  size="sm"
+                  text={roleLabel(device.app_role, device.used_by_app)}
+                />
               </div>
               <SettingsProgressBar percent={Math.min(100, usedPercent)} />
               <div className={styles.meta}>
@@ -78,7 +84,9 @@ export function GpuMonitorSection({ active }: { active: boolean }) {
                 <span>Load {device.utilization_percent ?? "–"}%</span>
                 <span>Temp {device.temperature_c ?? "–"}°C</span>
               </div>
-              {device.used_by_app ? (
+              {device.app_role === "helper" ? (
+                <span className={styles.loaded}>Loaded: {data.helper_loaded ?? "nothing yet"}</span>
+              ) : device.used_by_app ? (
                 <span className={styles.loaded}>
                   Loaded: {data.loaded_model ?? "nothing yet (models load on the first generation)"}
                 </span>

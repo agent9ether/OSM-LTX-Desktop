@@ -423,7 +423,7 @@ class QueueRunner:
             # trying to save.
             try:
                 if self._lane.uses_gpu:
-                    diffusion_stage_cache.evict()
+                    diffusion_stage_cache.evict_between_generations()
             except Exception:
                 logger.warning(
                     "Generation %s reclaim before execute failed; continuing",

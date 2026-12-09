@@ -165,6 +165,12 @@ def _decoder_label(decoder: Any) -> str:
 
 
 def _release_denoise_weights(decoder: Any) -> None:
+    decode_device = getattr(decoder, "_device", None)
+    resident = diffusion_stage_cache.resident_device()
+    if isinstance(decode_device, torch.device) and resident is not None and decode_device != resident:
+        # OSM two-GPU split: decode runs on the helper card, so the transformer is not in
+        # its way and can stay resident for the next generation.
+        return
     diffusion_stage_cache.evict()
     cleanup_memory()
     logger.info("Freed resident transformer before %s decode", _decoder_label(decoder))

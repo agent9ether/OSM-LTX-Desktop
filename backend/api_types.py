@@ -195,12 +195,15 @@ class GpuDevice(BaseModel):
     utilization_percent: int | None
     temperature_c: int | None
     used_by_app: bool
+    app_role: Literal["video", "helper"] | None = None
 
 
 class GpuDevicesResponse(BaseModel):
     devices: list[GpuDevice]
     # What sits in the app's GPU slot right now, e.g. "Video (ltx-2.5)"; None when empty.
     loaded_model: str | None
+    # What the two-GPU split keeps on the helper card; None when the app runs on one card.
+    helper_loaded: str | None = None
 
 
 class HealthResponse(BaseModel):

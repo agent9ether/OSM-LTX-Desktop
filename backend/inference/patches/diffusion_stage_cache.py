@@ -57,6 +57,12 @@ streaming. The eviction still matters for any streaming stage (low-VRAM
 bypass branch (streaming stages, disabled setting) evicts unconditionally
 before delegating to the original method, not just the cache-hit/miss branch.
 
+OSM TWO-GPU EXCEPTION: when the pipeline moved its text encoder and decoders to a second card
+(``inference.helper_gpu``), nothing else builds on the transformer's card, so the reason above is
+gone. Such stages are registered with :func:`keep_between_generations`; their transformer
+survives :func:`evict_between_generations` (the generation-start call sites) and is still freed
+by :func:`evict` (pipeline swaps, GPU borrowers, budget evict-retry) and on a cache-key change.
+
 Single-slot cache: only the most recently built transformer stays resident.
 Switching to a different checkpoint/LoRA/quantization config (or starting a
 new generation, per above) evicts the old one (frees it, mirroring
@@ -119,8 +125,11 @@ import inspect
 import logging
 import os
 import threading
+import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
+
+import torch
 
 from ltx_core.devices import synchronize_device
 from ltx_core.loader.simple_builder import SimpleBuilder
@@ -147,6 +156,9 @@ _lock = threading.Lock()
 _enabled = os.environ.get("DIFFUSION_STAGE_CACHE_ENABLED", "0") != "0"
 _cached_key: _CacheKey | None = None
 _cached_model: object | None = None
+# Whether the cached build belongs to a stage registered with keep_between_generations.
+_cached_keep = False
+_keep_stages: weakref.WeakSet[DiffusionStage] = weakref.WeakSet()
 _logged_wrapper_skip = False
 # >0 while a cached transformer is checked out (yielded to a caller) and possibly
 # mid-denoise. The single-slot cache is only safe under strict sequentiality; this
@@ -162,12 +174,18 @@ def set_enabled(value: bool) -> None:
     ``GenerationHandler.start_generation``/``start_api_generation`` on every
     generation, so a Settings toggle takes effect on the next generation
     without a server restart. Turning off evicts immediately.
+
+    OSM: only an on-to-off change evicts, and never a build registered with
+    :func:`keep_between_generations`. The push repeats "off" before every generation, and
+    evicting on each repeat emptied the two-GPU split's resident transformer before the
+    generation-start check could keep it. Those builds are cached regardless of the toggle
+    (like packed GGUF), so the toggle has nothing to take back from them.
     """
     global _enabled
     with _lock:
         # Evict before flipping the flag: if _evict_locked raises (a transformer is
         # in use), the toggle stays un-applied rather than half-applied.
-        if not value:
+        if not value and _enabled and not _cached_keep:
             _evict_locked()
         _enabled = value
 
@@ -210,8 +228,38 @@ def _cache_key(stage: DiffusionStage) -> _CacheKey:
     )
 
 
+def keep_between_generations(stage: DiffusionStage) -> None:
+    """Let ``stage``'s cached transformer survive :func:`evict_between_generations`.
+
+    Only for stages whose pipeline builds nothing else on the transformer's card.
+    """
+    _keep_stages.add(stage)
+
+
+def resident_device() -> torch.device | None:
+    """Card holding the cached transformer, or None when nothing is cached."""
+    with _lock:
+        if _cached_key is None or _cached_model is None:
+            return None
+        device = _cached_key[-1]
+        return device if isinstance(device, torch.device) else None
+
+
+def evict_between_generations() -> None:
+    """Generation-start reclaim: like :func:`evict`, but keeps a build registered to stay.
+
+    Always runs ``cleanup_memory()`` so dead pools are returned either way.
+    """
+    with _lock:
+        if _cached_keep and _cached_model is not None:
+            logger.info("[diffusion-stage-cache] keeping resident transformer for the next generation")
+            cleanup_memory()
+            return
+        _evict_locked()
+
+
 def _evict_locked() -> None:
-    global _cached_key, _cached_model
+    global _cached_key, _cached_model, _cached_keep
     if _in_use > 0:
         # Overlapping/concurrent generation: someone is trying to free a transformer
         # that is currently checked out (mid-denoise). The single-slot module-global
@@ -235,7 +283,7 @@ def _evict_locked() -> None:
         # (leak) -- see the module docstring's GENERATION-SCOPED repro.
         gc.collect()
         _cached_model.to("meta")  # type: ignore[attr-defined]
-    _cached_key, _cached_model = None, None
+    _cached_key, _cached_model, _cached_keep = None, None, False
     cleanup_memory()
 
 
@@ -279,7 +327,8 @@ def _is_packed_gguf(stage: DiffusionStage) -> bool:
 
 @contextmanager
 def _cached_transformer_ctx(self: DiffusionStage, **kwargs: object) -> Iterator[object]:
-    if not (_enabled or _is_packed_gguf(self)) or not _cacheable(self):
+    # OSM: packed GGUF builds and two-GPU split builds are cached regardless of the toggle.
+    if not (_enabled or _is_packed_gguf(self) or self in _keep_stages) or not _cacheable(self):
         # A non-cacheable build (streaming stage, or the patch disabled) needs the
         # VRAM a still-resident cached transformer is holding. Evicting only on a
         # cache-key mismatch (below) never fires here -- this path never touches
@@ -296,9 +345,14 @@ def _cached_transformer_ctx(self: DiffusionStage, **kwargs: object) -> Iterator[
             model = _cached_model
             hit = True
         else:
+            if _cached_key is not None:
+                names = ("paths", "sd_ops", "module_ops", "loras", "quantization", "compilation", "dtype", "device")
+                changed = [name for name, a, b in zip(names, _cached_key, key, strict=False) if a != b]
+                logger.info("[diffusion-stage-cache] rebuilding: %s changed", ", ".join(changed) or "nothing")
             _evict_locked()
             model = self._build_transformer(**kwargs)  # noqa: SLF001
             globals()["_cached_key"], globals()["_cached_model"] = key, model
+            globals()["_cached_keep"] = self in _keep_stages
             hit = False
         # Mark in use BEFORE releasing the lock (not after): _evict_locked runs only
         # under _lock, so bumping the counter here closes the window between resolving

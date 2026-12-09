@@ -55,5 +55,9 @@ class FastVideoPipeline(Protocol):
     def warmup(self, output_path: str) -> None:
         ...
 
+    def helper_gpu_summary(self) -> str | None:
+        """What this pipeline keeps on its second GPU, or None when it runs on one card."""
+        ...
+
     def compile_transformer(self) -> None:
         ...

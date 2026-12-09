@@ -947,6 +947,8 @@ class _FakeVideoPipelineBase:
         self.generate_calls: list[dict[str, Any]] = []
         self.warmup_calls: list[dict[str, Any]] = []
         self.compile_calls = 0
+        # What a two-GPU pipeline reports keeping on its helper card; None = one card.
+        self.helper_summary: str | None = None
         self.create_loras: list[list[tuple[str, float]]] = []
         self.raise_on_generate: Exception | None = None
         self.inference_steps = 0
@@ -965,6 +967,9 @@ class _FakeVideoPipelineBase:
         output_path = Path(payload["output_path"])
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"fake-video")
+
+    def helper_gpu_summary(self) -> str | None:
+        return self.helper_summary
 
     def warmup(self, output_path: str) -> None:
         self.warmup_calls.append({"output_path": output_path})

@@ -121,12 +121,19 @@ class GpuInfoImpl:
 
         return {"name": "Unknown", "vram": 0, "vramUsed": 0}
 
-    def _get_cuda_device_uuid(self) -> str | None:
-        """UUID of CUDA device 0 as torch sees it, or None when unknowable."""
+    def _get_helper_device_uuid(self) -> str | None:
+        """UUID of the two-GPU split's helper card, or None when it runs on one card."""
+        from inference.helper_gpu import helper_device_for  # noqa: PLC0415
+
+        helper = helper_device_for(torch.device("cuda", 0))
+        return None if helper is None else self._get_cuda_device_uuid(helper.index)
+
+    def _get_cuda_device_uuid(self, index: int = 0) -> str | None:
+        """UUID of a CUDA device as torch sees it (device 0 by default), or None when unknowable."""
         try:
             properties = cast(
                 _CudaDeviceIdentity,
-                torch.cuda.get_device_properties(0),  # type: ignore[reportUnknownMemberType]
+                torch.cuda.get_device_properties(index),  # type: ignore[reportUnknownMemberType]
             )
             return str(properties.uuid) or None
         except Exception:
@@ -142,8 +149,11 @@ class GpuInfoImpl:
             logger.debug("NVML unavailable; no GPU list", exc_info=True)
             return []
         try:
-            cuda_uuid = self._get_cuda_device_uuid() if self.get_cuda_available() else None
+            cuda_available = self.get_cuda_available()
+            cuda_uuid = self._get_cuda_device_uuid() if cuda_available else None
             app_uuid = nvml_uuid_for(cuda_uuid) if cuda_uuid else None
+            helper_cuda_uuid = self._get_helper_device_uuid() if cuda_available else None
+            helper_uuid = nvml_uuid_for(helper_cuda_uuid) if helper_cuda_uuid else None
             devices: list[GpuDevicePayload] = []
             for index in range(pynvml.nvmlDeviceGetCount()):
                 handle = pynvml.nvmlDeviceGetHandleByIndex(index)
@@ -170,7 +180,8 @@ class GpuInfoImpl:
                         "vram_used_mb": memory.used // (1024 * 1024),
                         "utilization_percent": utilization,
                         "temperature_c": temperature,
-                        "used_by_app": uuid == app_uuid,
+                        "used_by_app": uuid in (app_uuid, helper_uuid),
+                        "app_role": "video" if uuid == app_uuid else "helper" if uuid == helper_uuid else None,
                     }
                 )
             return devices

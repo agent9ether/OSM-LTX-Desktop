@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol, TypedDict
+from typing import Literal, Protocol, TypedDict
 
 from runtime_config.device_calibration import RunMemoryBaseline, RunMemoryEnd
 
@@ -24,6 +24,9 @@ class GpuDevicePayload(TypedDict):
     utilization_percent: int | None
     temperature_c: int | None
     used_by_app: bool
+    # "video": runs the video transformer. "helper": runs the text encoder and decoders
+    # (two-GPU split, see inference.helper_gpu). None: not used by the app.
+    app_role: Literal["video", "helper"] | None
 
 
 class GpuInfo(Protocol):

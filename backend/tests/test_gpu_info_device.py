@@ -54,7 +54,8 @@ def _stand_in_nvml(*, refuse_live_readings_for: str | None = None) -> ModuleType
 
 @pytest.fixture
 def torch_on_the_3090(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """CUDA_VISIBLE_DEVICES points torch at the 3090, which NVML numbers 1."""
+    """CUDA_VISIBLE_DEVICES points torch at the 3090, which NVML numbers 1. One-GPU mode."""
+    monkeypatch.setenv("OSM_HELPER_GPU", "off")
     monkeypatch.setattr(gpu_info_impl.torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(
         gpu_info_impl.torch.cuda,
@@ -118,6 +119,7 @@ def test_gpu_devices_endpoint_names_the_loaded_model(client, test_state) -> None
             "utilization_percent": 97,
             "temperature_c": 71,
             "used_by_app": True,
+            "app_role": "video",
         }
     ]
 

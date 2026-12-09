@@ -5966,6 +5966,21 @@
       },
       "GpuDevice": {
         "properties": {
+          "app_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video",
+                  "helper"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Role"
+          },
           "index": {
             "title": "Index",
             "type": "integer"
@@ -6034,6 +6049,17 @@
             },
             "title": "Devices",
             "type": "array"
+          },
+          "helper_loaded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Helper Loaded"
           },
           "loaded_model": {
             "anyOf": [

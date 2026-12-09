@@ -471,7 +471,7 @@ class VideoGenerationHandler(StateHandlerBase):
             # runner does this pre-execute, and start_generation evicts only
             # after the sample. Best-effort, like the runner's.
             try:
-                diffusion_stage_cache.evict()
+                diffusion_stage_cache.evict_between_generations()
             except Exception:
                 logger.warning(
                     "Direct generate reclaim before sample failed; continuing",

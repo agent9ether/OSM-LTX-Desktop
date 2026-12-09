@@ -94,7 +94,16 @@ class HealthHandler(StateHandlerBase):
         return GpuDevicesResponse(
             devices=[GpuDevice(**device) for device in self._gpu.get_gpu_devices()],
             loaded_model=self._loaded_model_label(),
+            helper_loaded=self._helper_label(),
         )
+
+    def _helper_label(self) -> str | None:
+        with self._lock:
+            slot = self.state.gpu_slot
+            content = None if slot is None else slot.active_pipeline
+            if isinstance(content, VideoPipelineState):
+                return content.pipeline.helper_gpu_summary()
+            return None
 
     def _loaded_model_label(self) -> str | None:
         """Plain name for whatever occupies the app's GPU slot."""
