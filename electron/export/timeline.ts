@@ -1,14 +1,21 @@
+import { NO_TRANSITION, normalizeTransition, type ExportTransition } from './transitions.ts'
+
 export interface ExportClip {
   path: string; type: string; startTime: number; duration: number; trimStart: number;
   speed: number; reversed: boolean; flipH: boolean; flipV: boolean; opacity: number; trackIndex: number;
   muted: boolean; volume: number;
+  transitionIn?: ExportTransition; transitionOut?: ExportTransition;
 }
 
 export interface FlatSegment {
   filePath: string; type: string; startTime: number; duration: number; trimStart: number;
   speed: number; reversed: boolean; flipH: boolean; flipV: boolean; opacity: number;
-  muted: boolean; volume: number;
+  muted: boolean; volume: number; trackIndex: number;
+  /** Set only when this segment starts where its clip starts (or ends where it ends). */
+  transitionIn: ExportTransition; transitionOut: ExportTransition;
 }
+
+const EDGE_EPSILON = 1e-6
 
 /**
  * Flatten a multi-track timeline into a sequence of segments for ffmpeg concat.
@@ -45,6 +52,8 @@ export function flattenTimeline(clips: ExportClip[]): FlatSegment[] {
     if (active.length > 0) {
       const c = active[0]
       const offsetInClip = t0 - c.startTime
+      const atClipStart = Math.abs(t0 - c.startTime) < EDGE_EPSILON
+      const atClipEnd = Math.abs(t1 - (c.startTime + c.duration)) < EDGE_EPSILON
       segments.push({
         filePath: c.path,
         type: c.type,
@@ -58,12 +67,16 @@ export function flattenTimeline(clips: ExportClip[]): FlatSegment[] {
         opacity: c.opacity,
         muted: c.muted,
         volume: c.volume,
+        trackIndex: c.trackIndex,
+        transitionIn: atClipStart ? normalizeTransition(c.transitionIn) : NO_TRANSITION,
+        transitionOut: atClipEnd ? normalizeTransition(c.transitionOut) : NO_TRANSITION,
       })
     } else {
       segments.push({
         filePath: '', type: 'gap', startTime: t0, duration: segDur, trimStart: 0,
         speed: 1, reversed: false, flipH: false, flipV: false, opacity: 100,
-        muted: true, volume: 0,
+        muted: true, volume: 0, trackIndex: -1,
+        transitionIn: NO_TRANSITION, transitionOut: NO_TRANSITION,
       })
     }
   }
@@ -76,8 +89,10 @@ export function flattenTimeline(clips: ExportClip[]): FlatSegment[] {
         prev.speed === seg.speed && prev.reversed === seg.reversed &&
         prev.flipH === seg.flipH && prev.flipV === seg.flipV &&
         prev.opacity === seg.opacity && prev.muted === seg.muted && prev.volume === seg.volume &&
+        prev.transitionOut.type === 'none' && seg.transitionIn.type === 'none' &&
         Math.abs((prev.trimStart + prev.duration * prev.speed) - seg.trimStart) < 0.01) {
       prev.duration += seg.duration
+      prev.transitionOut = seg.transitionOut
     } else {
       merged.push({ ...seg })
     }

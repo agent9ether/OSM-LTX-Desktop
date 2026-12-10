@@ -1,4 +1,5 @@
-import type { FlatSegment } from './timeline'
+import type { FlatSegment } from './timeline.ts'
+import { dissolveDuration, fadeColor, XFADE_WIPE } from './transitions.ts'
 
 export interface ExportSubtitle {
   text: string; startTime: number; endTime: number;
@@ -21,48 +22,107 @@ export function buildVideoFilterGraph(
   const inputs: string[] = []
   const filterParts: string[] = []
   let idx = 0
+  const f6 = (n: number) => n.toFixed(6)
+
+  // dissolveInto[i] > 0: segment i dissolves into segment i + 1 over that many seconds
+  const dissolveInto = segments.map((seg, i) => (i + 1 < segments.length ? dissolveDuration(seg, segments[i + 1]) : 0))
+
+  // Labels to concat; a run of segments joined by dissolves becomes one xfade chain
+  const units: string[] = []
+  let chainLabel = ''
+  let chainElapsed = 0
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]
+    const preRoll = i > 0 ? dissolveInto[i - 1] : 0
+    const length = seg.duration + preRoll
+    const tIn = seg.transitionIn
+    const tOut = seg.transitionOut
+    const wipeIn = XFADE_WIPE[tIn.type] ? Math.min(tIn.duration, seg.duration) : 0
+    const wipeOut = XFADE_WIPE[tOut.type] ? Math.min(tOut.duration, seg.duration) : 0
+    // xfade needs both inputs at the same frame rate, so its inputs get fps here as well as after concat
+    const needsFps = preRoll > 0 || dissolveInto[i] > 0 || wipeIn > 0 || wipeOut > 0
+    let chain: string
 
     if (seg.type === 'gap') {
       // Gap: generate black frames at target fps (synthetic input)
-      inputs.push('-f', 'lavfi', '-i', `color=c=black:s=${width}x${height}:r=${fps}:d=${seg.duration.toFixed(6)}`)
-      filterParts.push(`[${idx}:v]setsar=1[v${i}]`)
+      inputs.push('-f', 'lavfi', '-i', `color=c=black:s=${width}x${height}:r=${fps}:d=${f6(seg.duration)}`)
+      chain = `[${idx}:v]setsar=1`
       idx++
     } else if (seg.type === 'image') {
-      // Image: loop for exact duration, use target fps for frame generation
-      inputs.push('-loop', '1', '-framerate', String(fps), '-t', seg.duration.toFixed(6), '-i', seg.filePath)
-      let chain = `[${idx}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:-1:-1:color=black,setsar=1`
+      // Image: loop for exact duration (plus any dissolve pre-roll), use target fps for frame generation
+      inputs.push('-loop', '1', '-framerate', String(fps), '-t', f6(length), '-i', seg.filePath)
+      chain = `[${idx}:v]`
+      if (needsFps) chain += `fps=${fps},`
+      chain += `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:-1:-1:color=black,setsar=1`
       if (seg.flipH) chain += ',hflip'
       if (seg.flipV) chain += ',vflip'
-      chain += `[v${i}]`
-      filterParts.push(chain)
       idx++
     } else {
-      // Video: trim -> speed -> scale, NO per-segment fps conversion
+      // Video: trim -> speed -> scale, NO per-segment fps conversion unless xfade needs it
       // (fps is applied ONCE after concat to avoid per-segment duration quantization)
+      // A dissolve shows the incoming clip early: from its handle when there is one, else held on its first frame.
+      const handle = seg.reversed ? 0 : Math.min(preRoll, seg.trimStart / seg.speed)
+      const hold = preRoll - handle
+      const trimStart = seg.trimStart - handle * seg.speed
       const trimEnd = seg.trimStart + seg.duration * seg.speed
       inputs.push('-i', seg.filePath)
-      let chain = `[${idx}:v]trim=start=${seg.trimStart.toFixed(6)}:end=${trimEnd.toFixed(6)},setpts=PTS-STARTPTS`
-      if (seg.speed !== 1) chain += `,setpts=PTS/${seg.speed.toFixed(6)}`
+      chain = `[${idx}:v]trim=start=${f6(trimStart)}:end=${f6(trimEnd)},setpts=PTS-STARTPTS`
+      if (seg.speed !== 1) chain += `,setpts=PTS/${f6(seg.speed)}`
       if (seg.reversed) chain += ',reverse'
+      // Before scale: scale drops frame durations, and fps after it then loses the last frame
+      if (needsFps) chain += `,fps=${fps}`
       chain += `,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:-1:-1:color=black,setsar=1`
       if (seg.flipH) chain += ',hflip'
       if (seg.flipV) chain += ',vflip'
-      chain += `[v${i}]`
-      filterParts.push(chain)
+      if (hold > 0) chain += `,tpad=start_duration=${f6(hold)}:start_mode=clone`
       idx++
     }
+
+    // Fades to/from a colour on the clip's own edges
+    const inColor = fadeColor(tIn.type)
+    if (inColor) chain += `,fade=t=in:st=0:d=${f6(Math.min(tIn.duration, seg.duration))}:color=${inColor}`
+    const outColor = fadeColor(tOut.type)
+    if (outColor) {
+      const d = Math.min(tOut.duration, seg.duration)
+      chain += `,fade=t=out:st=${f6(length - d)}:d=${f6(d)}:color=${outColor}`
+    }
+
+    let label = `s${i}`
+    filterParts.push(`${chain}[${label}]`)
+
+    // Wipes reveal the clip from black / hide it to black
+    if (wipeIn > 0) {
+      filterParts.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${f6(wipeIn)},setsar=1[wbi${i}]`)
+      filterParts.push(`[wbi${i}][${label}]xfade=transition=${XFADE_WIPE[tIn.type]}:duration=${f6(wipeIn)}:offset=0[wi${i}]`)
+      label = `wi${i}`
+    }
+    if (wipeOut > 0) {
+      filterParts.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${f6(wipeOut)},setsar=1[wbo${i}]`)
+      filterParts.push(`[${label}][wbo${i}]xfade=transition=${XFADE_WIPE[tOut.type]}:duration=${f6(wipeOut)}:offset=${f6(length - wipeOut)}[wo${i}]`)
+      label = `wo${i}`
+    }
+
+    if (preRoll > 0) {
+      // Dissolve: overlap the end of the chain so far with this segment's pre-roll
+      const joined = `x${i}`
+      filterParts.push(`[${chainLabel}][${label}]xfade=transition=fade:duration=${f6(preRoll)}:offset=${f6(chainElapsed - preRoll)}[${joined}]`)
+      chainLabel = joined
+      chainElapsed += seg.duration
+    } else {
+      chainLabel = label
+      chainElapsed = seg.duration
+    }
+    if (dissolveInto[i] === 0) units.push(chainLabel)
   }
 
-  const concatInputs = segments.map((_, i) => `[v${i}]`).join('')
+  const concatInputs = units.map(label => `[${label}]`).join('')
 
   // Concat all segments, then apply fps ONCE to the entire output.
   // This is how real NLEs work: frame rate conversion happens globally,
   // not per-clip, so per-segment duration quantization doesn't accumulate.
   let lastLabel = 'fpsout'
-  filterParts.push(`${concatInputs}concat=n=${segments.length}:v=1:a=0[concatraw]`)
+  filterParts.push(`${concatInputs}concat=n=${units.length}:v=1:a=0[concatraw]`)
   filterParts.push(`[concatraw]fps=${fps}[${lastLabel}]`)
 
   // Letterbox overlay (drawbox)

@@ -44,6 +44,8 @@ const assetsMoveState = z.object({
 
 export type AssetsMoveState = z.infer<typeof assetsMoveState>;
 
+const exportTransition = z.object({ type: z.string(), duration: z.number() });
+
 const exportClip = z.object({
   path: z.string(),
   type: z.string(),
@@ -58,6 +60,8 @@ const exportClip = z.object({
   trackIndex: z.number(),
   muted: z.boolean(),
   volume: z.number(),
+  transitionIn: exportTransition.optional(),
+  transitionOut: exportTransition.optional(),
 });
 
 const exportSubtitle = z.object({

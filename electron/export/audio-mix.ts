@@ -3,7 +3,8 @@ import path from 'path'
 import fs from 'fs'
 import { logger } from '../logger'
 import { fileHasAudio } from './ffmpeg-utils'
-import type { ExportClip } from './timeline'
+import type { ExportClip } from './timeline.ts'
+import { dissolveAudioPlan, sourceGainAt } from './transitions.ts'
 
 const SAMPLE_RATE = 48000
 const NUM_CHANNELS = 2
@@ -52,7 +53,10 @@ function extractPcmBuffer(
 interface AudioSource {
   filePath: string; trimStart: number; trimEnd: number;
   timelineStart: number; speed: number; reversed: boolean; volume: number;
+  /** Linear gain ramps in timeline seconds (like acrossfade's default 'tri' curve); empty when end <= start. */
+  rampInStart: number; rampInEnd: number; rampOutStart: number; rampOutEnd: number;
 }
+
 
 /**
  * Mix all audio from clips into a single PCM buffer.
@@ -66,6 +70,8 @@ export async function mixAudioToPcm(
   // Collect audio sources from ORIGINAL clips
   const audioProbeCache = new Map<string, boolean>()
   const audioSources: AudioSource[] = []
+  const dissolves = dissolveAudioPlan(clips)
+  const noRamps = { rampInStart: 0, rampInEnd: 0, rampOutStart: 0, rampOutEnd: 0 }
 
   for (const c of clips) {
     if (c.muted || c.volume <= 0) continue
@@ -81,20 +87,28 @@ export async function mixAudioToPcm(
         speed: c.speed,
         reversed: c.reversed,
         volume: c.volume,
+        ...noRamps,
       })
     } else if (c.type === 'video') {
       if (!audioProbeCache.has(fp)) {
         audioProbeCache.set(fp, fileHasAudio(ffmpegPath, fp))
       }
       if (!audioProbeCache.get(fp)) continue
+      const dissolve = dissolves.get(c)
+      const preRoll = dissolve?.preRoll ?? 0
+      const clipEnd = c.startTime + c.duration
       audioSources.push({
         filePath: fp,
-        trimStart: c.trimStart,
+        trimStart: c.trimStart - preRoll * c.speed,
         trimEnd: c.trimStart + c.duration * c.speed,
-        timelineStart: c.startTime,
+        timelineStart: c.startTime - preRoll,
         speed: c.speed,
         reversed: c.reversed,
         volume: c.volume,
+        rampInStart: c.startTime - (dissolve?.rampIn ?? 0),
+        rampInEnd: c.startTime,
+        rampOutStart: clipEnd - (dissolve?.rampOut ?? 0),
+        rampOutEnd: clipEnd,
       })
     }
   }
@@ -116,11 +130,13 @@ export async function mixAudioToPcm(
       const startSample = startFrame * NUM_CHANNELS
       const numPcmSamples = Math.floor(pcm.length / BYTES_PER_SAMPLE)
 
+      const hasRamps = src.rampInEnd > src.rampInStart || src.rampOutEnd > src.rampOutStart
       for (let s = 0; s < numPcmSamples; s++) {
         const destIdx = startSample + s
         if (destIdx < 0 || destIdx >= totalSamples) continue
         const value = pcm.readInt16LE(s * BYTES_PER_SAMPLE)
-        mixBuffer[destIdx] += value * src.volume
+        const gain = hasRamps ? sourceGainAt(src, (startFrame + Math.floor(s / NUM_CHANNELS)) / SAMPLE_RATE) : 1
+        mixBuffer[destIdx] += value * src.volume * gain
       }
       logger.info( `[Export] Audio ${i + 1}: mixed ${numPcmSamples} samples (${(numPcmSamples / SAMPLE_RATE / NUM_CHANNELS).toFixed(2)}s) at offset frame ${startFrame}`)
     } catch (err: any) {
