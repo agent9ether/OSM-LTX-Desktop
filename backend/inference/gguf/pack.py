@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -54,6 +55,9 @@ _COPY_CHUNK = 64 * 1024 * 1024
 _DEQUANT_CHUNK_ELEMS = 32 * 1024 * 1024
 
 PackedKind = Literal["transformer", "text_encoder"]
+# Called after each tensor with (bytes written, total bytes). Raising from it stops the pack and
+# removes the partial file.
+ProgressCallback = Callable[[int, int], None]
 OutDtype = Literal["U8", "BF16", "F32"]
 
 _TORCH_DTYPES = {"F32": torch.float32, "F16": torch.float16, "BF16": torch.bfloat16}
@@ -179,14 +183,34 @@ def _copy_raw(src: BinaryIO, dst: BinaryIO, nbytes: int, path: Path, name: str) 
         remaining -= len(chunk)
 
 
-def pack_gguf(gguf_path: Path, out_path: Path | None = None) -> Path:
-    """Write the packed checkpoint next to ``gguf_path`` (or to ``out_path``) and return its path."""
-    gguf = read_gguf(gguf_path)
-    out = out_path or default_output_path(gguf_path)
+def _plan(gguf: GGUFFile) -> tuple[PackedKind, list[_Entry], dict[str, str], dict[str, list[object]]]:
     kind = packed_kind(gguf)
     entries, metadata, layers = _plan_transformer(gguf) if kind == "transformer" else _plan_text_encoder(gguf)
     if not layers:
-        raise ValueError(f"{gguf_path} has no quantized layer weights to pack")
+        raise ValueError(f"{gguf.path} has no quantized layer weights to pack")
+    return kind, entries, metadata, layers
+
+
+def packed_payload_bytes(gguf: GGUFFile) -> int:
+    """Tensor bytes the packed file will hold (the header adds a few MiB at most)."""
+    _, entries, _, _ = _plan(gguf)
+    return sum(entry.nbytes for entry in entries)
+
+
+def pack_gguf(
+    gguf_path: Path,
+    out_path: Path | None = None,
+    *,
+    gguf: GGUFFile | None = None,
+    on_progress: ProgressCallback | None = None,
+) -> Path:
+    """Write the packed checkpoint next to ``gguf_path`` (or to ``out_path``) and return its path.
+
+    ``gguf`` skips re-reading a header the caller already read.
+    """
+    gguf = gguf or read_gguf(gguf_path)
+    out = out_path or default_output_path(gguf_path)
+    kind, entries, metadata, layers = _plan(gguf)
 
     metadata[OSM_GGUF_METADATA_KEY] = json.dumps(
         {"version": FORMAT_VERSION, "kind": kind, "source": gguf_path.name, "layers": layers}
@@ -200,6 +224,7 @@ def pack_gguf(gguf_path: Path, out_path: Path | None = None) -> Path:
     header_bytes += b" " * (-len(header_bytes) % 8)
 
     partial = out.with_name(out.name + ".part")
+    written = 0
     try:
         with gguf_path.open("rb") as src, partial.open("wb") as dst:
             dst.write(len(header_bytes).to_bytes(8, "little"))
@@ -212,7 +237,10 @@ def pack_gguf(gguf_path: Path, out_path: Path | None = None) -> Path:
                     _copy_raw(src, dst, entry.nbytes, gguf_path, entry.tensor.name)
                 else:
                     _write_converted(src, dst, entry)
-                if index % 500 == 0:
+                written += entry.nbytes
+                if on_progress is not None:
+                    on_progress(written, offset)
+                elif index % 500 == 0:
                     print(f"  {index + 1}/{len(entries)} tensors", flush=True)
             dst.flush()
             os.fsync(dst.fileno())

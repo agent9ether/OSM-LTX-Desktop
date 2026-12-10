@@ -6,6 +6,7 @@ import { LoraSettingsSection } from './LoraSettingsSection'
 import { ModelsCatalogSearch } from './ModelsCatalogSearch'
 import { ModelsCatalogSearchEmpty } from './ModelsCatalogSearchEmpty'
 import { EncodingEnhanceModelsSection } from './EncodingEnhanceModelsSection'
+import { GgufModelsSection } from './GgufModelsSection'
 import { AssistantModelsSection } from './AssistantModelsSection'
 import { ModelsManagementSection } from './ModelsManagementSection'
 import { SettingsAnchorSection } from './SettingsAnchorSection'
@@ -47,6 +48,7 @@ export function ModelsSettingsSection({
       headerTrailing={<ModelsCatalogSearch value={searchQuery} onChange={handleSearchChange} />}
     >
       {!isSearching ? <ModelsManagementSection /> : null}
+      {!isSearching ? <GgufModelsSection active={sectionActive} /> : null}
       <div
         className={styles.modelsCatalogStack}
         hidden={isSearching && !anySearchMatches}

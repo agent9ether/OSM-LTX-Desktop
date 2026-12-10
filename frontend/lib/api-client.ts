@@ -480,6 +480,27 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     getGpuDevices: makeEndpointClient(fetchImpl, '/api/gpu-devices', 'get'),
 
+    listGgufModels: makeEndpointClient(fetchImpl, '/api/gguf-models', 'get'),
+
+    importGgufModel: makeEndpointClient(fetchImpl, '/api/gguf-models/import', 'post'),
+
+    cancelGgufImport: makeEndpointClient(fetchImpl, '/api/gguf-models/import/cancel', 'post'),
+
+    dismissGgufImport: makeEndpointClient(fetchImpl, '/api/gguf-models/import/dismiss', 'post'),
+
+    useGgufTransformer: makeEndpointClient(fetchImpl, '/api/gguf-models/transformer', 'post'),
+
+    deleteGgufModel(fileName: string): Promise<EndpointResult<'/api/gguf-models/{file_name}', 'delete'>> {
+      return requestEndpointResult(
+        fetchImpl,
+        '/api/gguf-models/{file_name}',
+        'delete',
+        [] as const,
+        undefined,
+        `/api/gguf-models/${encodeURIComponent(fileName)}`,
+      )
+    },
+
     getSettings: makeEndpointClient(fetchImpl, '/api/settings', 'get'),
 
     getPromptEnhancer: makeEndpointClient(fetchImpl, '/api/prompt-enhancer', 'get'),

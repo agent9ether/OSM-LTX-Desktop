@@ -206,6 +206,47 @@ class GpuDevicesResponse(BaseModel):
     helper_loaded: str | None = None
 
 
+GgufModelKind = Literal["transformer", "text_encoder"]
+
+
+class GgufModelItem(BaseModel):
+    file_name: str
+    path: str
+    kind: GgufModelKind
+    quant: str
+    size_bytes: int
+    # The file the next LTX 2.5 generation loads for its kind.
+    in_use: bool
+
+
+class GgufImportProgress(BaseModel):
+    status: Literal["converting", "complete", "cancelled", "error"]
+    source_name: str
+    kind: GgufModelKind
+    file_name: str
+    written_bytes: int = 0
+    total_bytes: int = 0
+    error: str | None = None
+
+
+class GgufModelsResponse(BaseModel):
+    # The folder imported models are written to (``<models dir>/ltx-2.5``).
+    folder: str
+    models: list[GgufModelItem]
+    # The original bf16 transformer is on disk, so "Use original" is a real choice.
+    original_transformer_available: bool
+    import_progress: GgufImportProgress | None = None
+
+
+class GgufImportRequest(BaseModel):
+    gguf_path: str
+
+
+class GgufUseTransformerRequest(BaseModel):
+    # A listed transformer's file name, or None for the default (bf16 if present, else the first GGUF).
+    file_name: str | None
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     models_loaded: bool

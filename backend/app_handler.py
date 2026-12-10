@@ -36,6 +36,7 @@ from handlers import (
     VideoGenerationHandler,
 )
 from handlers.calibration_handler import CalibrationHandler
+from handlers.gguf_models_handler import GgufModelsHandler
 from handlers.dashboard_handler import DashboardHandler
 from handlers.queued_generation_handler import QueuedGenerationHandler
 from handlers.queued_image_handler import QueuedImageHandler
@@ -315,6 +316,16 @@ class AppHandler:
             ltx_api_client=ltx_api_client,
             config=config,
             gpu_info=gpu_info,
+        )
+
+        self.gguf_models = GgufModelsHandler(
+            state=self.state,
+            lock=self._lock,
+            config=config,
+            task_runner=task_runner,
+            settings=self.settings,
+            pipelines=self.pipelines,
+            generation=self.generation,
         )
 
         self._store: Store = store

@@ -5964,6 +5964,176 @@
         "title": "GenerationSeedUpdate",
         "type": "object"
       },
+      "GgufImportProgress": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "transformer",
+              "text_encoder"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "converting",
+              "complete",
+              "cancelled",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_bytes": {
+            "default": 0,
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "written_bytes": {
+            "default": 0,
+            "title": "Written Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "source_name",
+          "kind",
+          "file_name"
+        ],
+        "title": "GgufImportProgress",
+        "type": "object"
+      },
+      "GgufImportRequest": {
+        "properties": {
+          "gguf_path": {
+            "title": "Gguf Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gguf_path"
+        ],
+        "title": "GgufImportRequest",
+        "type": "object"
+      },
+      "GgufModelItem": {
+        "properties": {
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "transformer",
+              "text_encoder"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "quant": {
+            "title": "Quant",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name",
+          "path",
+          "kind",
+          "quant",
+          "size_bytes",
+          "in_use"
+        ],
+        "title": "GgufModelItem",
+        "type": "object"
+      },
+      "GgufModelsResponse": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "import_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GgufImportProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/GgufModelItem"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "original_transformer_available": {
+            "title": "Original Transformer Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "models",
+          "original_transformer_available"
+        ],
+        "title": "GgufModelsResponse",
+        "type": "object"
+      },
+      "GgufUseTransformerRequest": {
+        "properties": {
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "GgufUseTransformerRequest",
+        "type": "object"
+      },
       "GpuDevice": {
         "properties": {
           "app_role": {
@@ -17860,6 +18030,285 @@
         "summary": "Route Retry Generation",
         "tags": [
           "generations"
+        ]
+      }
+    },
+    "/api/gguf-models": {
+      "get": {
+        "operationId": "route_list_gguf_models_api_gguf_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GgufModelsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route List Gguf Models",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/import": {
+      "post": {
+        "operationId": "route_import_gguf_model_api_gguf_models_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GgufImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GgufImportProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Import Gguf Model",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/import/cancel": {
+      "post": {
+        "operationId": "route_cancel_gguf_import_api_gguf_models_import_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Cancel Gguf Import",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/import/dismiss": {
+      "post": {
+        "operationId": "route_dismiss_gguf_import_api_gguf_models_import_dismiss_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Dismiss Gguf Import",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/transformer": {
+      "post": {
+        "operationId": "route_use_gguf_transformer_api_gguf_models_transformer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GgufUseTransformerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Use Gguf Transformer",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/{file_name}": {
+      "delete": {
+        "operationId": "route_delete_gguf_model_api_gguf_models__file_name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "File Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Delete Gguf Model",
+        "tags": [
+          "gguf-models"
         ]
       }
     },
