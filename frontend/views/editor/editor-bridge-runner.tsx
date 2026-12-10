@@ -11,6 +11,7 @@ import { ApiClient } from '../../lib/api-client'
 import { logger } from '../../lib/logger'
 import { EditorBridgeError } from './editor-bridge-ops'
 import { runEditorCommand } from './editor-bridge-commands'
+import { StoryboardError } from '../storyboard/storyboard-model'
 
 const POLL_WAIT_SECONDS = 25
 const RETRY_DELAY_MS = 3000
@@ -18,7 +19,7 @@ const RETRY_DELAY_MS = 3000
 type JsonObject = Record<string, unknown>
 
 function errorMessage(error: unknown): string {
-  if (error instanceof EditorBridgeError) return error.message
+  if (error instanceof EditorBridgeError || error instanceof StoryboardError) return error.message
   logger.error(`Editor bridge command failed: ${error}`)
   return `The editor failed: ${error instanceof Error ? error.message : String(error)}`
 }

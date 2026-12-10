@@ -25,6 +25,7 @@ import { OptionalBootGate, wrapApp } from '@optional/app-wrap'
 import { router } from './router'
 import styles from './App.module.scss'
 import { EditorBridgeRunner } from './views/editor/editor-bridge-runner'
+import { SceneGenerationWatcher } from './views/storyboard/SceneGenerationWatcher'
 
 function PostSplashFade({ active, children }: { active: boolean; children: ReactNode }) {
   // The fade starts when the splash is gone, not on mount: the app boots
@@ -425,6 +426,7 @@ function App() {
     <ThemeProvider defaultPreference="system" className={styles.themeRoot}>
       <ProjectProvider>
         <EditorBridgeRunner />
+        <SceneGenerationWatcher />
         <KeyboardShortcutsProvider>
           <AppSettingsProvider>
             <AppContent />

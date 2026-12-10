@@ -1,0 +1,452 @@
+/**
+ * OSM: the Storyboard tab of a project. Scenes in order, each with a prompt, dialog, shot notes, a
+ * review status and generated versions; a preview player that plays one scene or the whole project;
+ * and Open in Timeline, which lays the current versions out as a new timeline.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Copy, Film, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
+
+import { Badge, type BadgeAppearance } from '@/ds/Badge/Badge'
+import { Button } from '@/ds/Button/Button'
+import { useProjects } from '../../contexts/ProjectContext'
+import { pathToFileUrl } from '../../lib/file-url'
+import { readProject } from '../../lib/project-storage'
+import {
+  sceneDurationValues,
+  sceneStatusValues,
+  type Project,
+  type Scene,
+  type SceneStatus,
+} from '../../types/project-model'
+import { queueSceneGeneration } from './scene-generation'
+import {
+  StoryboardError,
+  addScene,
+  buildStoryboardTimeline,
+  createScene,
+  currentVersion,
+  deleteScene,
+  duplicateScene,
+  moveScene,
+  sceneVersions,
+  setCurrentVersion,
+  updateScene,
+  type SceneEdit,
+} from './storyboard-model'
+import styles from './Storyboard.module.scss'
+
+const STATUS_LABEL: Record<SceneStatus, string> = {
+  draft: 'Draft',
+  'needs-edit': 'Needs Edit',
+  approved: 'Approved',
+  regenerate: 'Regenerate',
+}
+const STATUS_BADGE: Record<SceneStatus, BadgeAppearance> = {
+  draft: 'neutral',
+  'needs-edit': 'warning',
+  approved: 'success',
+  regenerate: 'brandSecondary',
+}
+const RESOLUTION_OPTIONS = ['360p', '540p', '720p', '1080p']
+const ASPECT_OPTIONS = ['16:9', '21:9', '4:3', '1:1', '9:16']
+
+function formatTime(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds))
+  return `${Math.floor(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}`
+}
+
+function sceneNumber(index: number): string {
+  return (index + 1).toString().padStart(2, '0')
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** A text field that saves when it loses focus, so typing does not rewrite the project per key. */
+function SceneField({
+  label,
+  value,
+  multiline = false,
+  placeholder,
+  onSave,
+}: {
+  label: string
+  value: string
+  multiline?: boolean
+  placeholder?: string
+  onSave: (value: string) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const commit = () => {
+    if (draft !== value) onSave(draft)
+  }
+  return (
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>{label}</span>
+      {multiline ? (
+        <textarea
+          className={styles.textarea}
+          value={draft}
+          placeholder={placeholder}
+          rows={label === 'Prompt' ? 5 : 3}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+        />
+      ) : (
+        <input
+          className={styles.input}
+          value={draft}
+          placeholder={placeholder}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
+          }}
+        />
+      )}
+    </label>
+  )
+}
+
+export function Storyboard({ project }: { project: Project }) {
+  const { setProject, setCurrentTab } = useProjects()
+  const [selectedId, setSelectedId] = useState<string | null>(project.scenes[0]?.id ?? null)
+  const [statusFilter, setStatusFilter] = useState<SceneStatus | 'all'>('all')
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
+  const [menuSceneId, setMenuSceneId] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [playlist, setPlaylist] = useState<string[] | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  const scenes = project.scenes
+  const selectedIndex = Math.max(0, scenes.findIndex((scene) => scene.id === selectedId))
+  const selected: Scene | undefined = scenes[selectedIndex]
+  const totalSeconds = scenes.reduce((sum, scene) => sum + scene.duration, 0)
+  const visible = statusFilter === 'all' ? scenes : scenes.filter((scene) => scene.status === statusFilter)
+
+  useEffect(() => {
+    if (!selected && scenes[0]) setSelectedId(scenes[0].id)
+  }, [scenes, selected])
+
+  /** Apply ``change`` to the newest saved copy of the project. */
+  const edit = useCallback((change: (latest: Project) => Project) => {
+    try {
+      const latest = readProject(project.id) ?? project
+      setProject(project.id, change(latest))
+      setMessage(null)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }, [project, setProject])
+
+  const editScene = (sceneId: string, sceneEdit: SceneEdit) => edit((latest) => updateScene(latest, sceneId, sceneEdit))
+
+  const addNewScene = () => {
+    const scene = createScene({ title: `Scene ${sceneNumber(scenes.length)}`, act: selected?.act ?? '' })
+    edit((latest) => addScene(latest, scene, selected?.id ?? null))
+    setSelectedId(scene.id)
+  }
+
+  const generate = async (sceneIds: string[]) => {
+    setBusy(true)
+    setMessage(null)
+    const failures: string[] = []
+    for (const sceneId of sceneIds) {
+      try {
+        await queueSceneGeneration({ setProject }, project.id, sceneId)
+      } catch (error) {
+        failures.push(errorText(error))
+      }
+    }
+    setBusy(false)
+    if (failures.length) setMessage(failures.join(' '))
+  }
+
+  const openInTimeline = () => {
+    try {
+      const latest = readProject(project.id) ?? project
+      const built = buildStoryboardTimeline(latest)
+      setProject(project.id, built.project)
+      setCurrentTab('video-editor')
+      if (built.skipped.length) setMessage(`Skipped scenes without a version: ${built.skipped.join(', ')}.`)
+    } catch (error) {
+      setMessage(error instanceof StoryboardError ? error.message : errorText(error))
+    }
+  }
+
+  // ---- preview player ---------------------------------------------------------------------
+  const selectedTake = selected ? currentVersion(project, selected) : null
+  const playingSceneId = playlist?.[0] ?? null
+  const playingScene = playingSceneId ? scenes.find((scene) => scene.id === playingSceneId) : undefined
+  const previewScene = playingScene ?? selected
+  const previewTake = previewScene ? currentVersion(project, previewScene) : null
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !playlist) return
+    video.currentTime = 0
+    void video.play().catch(() => undefined)
+  }, [playlist])
+
+  const playScene = () => {
+    if (selected && selectedTake) setPlaylist([selected.id])
+  }
+  const playProject = () => {
+    const withVersions = scenes.filter((scene) => currentVersion(project, scene))
+    if (withVersions.length) setPlaylist(withVersions.map((scene) => scene.id))
+    else setMessage('No scene has a generated version yet.')
+  }
+  const onEnded = () => {
+    setPlaylist((current) => {
+      const rest = current ? current.slice(1) : []
+      if (rest[0]) setSelectedId(rest[0])
+      return rest.length ? rest : null
+    })
+  }
+
+  const step = (delta: number) => {
+    const next = scenes[selectedIndex + delta]
+    if (next) {
+      setPlaylist(null)
+      setSelectedId(next.id)
+    }
+  }
+
+  const acts = useMemo(() => {
+    const groups: { act: string; scenes: { scene: Scene; index: number }[] }[] = []
+    scenes.forEach((scene, index) => {
+      const last = groups[groups.length - 1]
+      if (last && last.act === scene.act) last.scenes.push({ scene, index })
+      else groups.push({ act: scene.act, scenes: [{ scene, index }] })
+    })
+    return groups
+  }, [scenes])
+
+  const missing = scenes.filter((scene) => !scene.assetId && !scene.pendingGenerationId && scene.prompt.trim())
+
+  if (scenes.length === 0) {
+    return (
+      <div className={styles.empty}>
+        <Film className={styles.emptyIcon} />
+        <h2 className={styles.emptyTitle}>Plan your film scene by scene</h2>
+        <p className={styles.emptyText}>
+          Each scene has a prompt, dialog and shot notes. Generate versions, mark them approved, then open the
+          storyboard as a timeline.
+        </p>
+        <Button appearance="brand" hierarchy="primary" size="md" label="Add first scene" leftIcon={<Plus size={16} />} onClick={addNewScene} />
+      </div>
+    )
+  }
+
+  const versions = selected ? sceneVersions(project, selected) : []
+
+  return (
+    <div className={styles.root}>
+      <div className={styles.main}>
+        <section className={styles.top}>
+          <div className={styles.player}>
+            {previewTake ? (
+              <video
+                ref={videoRef}
+                key={previewTake.path}
+                className={styles.video}
+                src={pathToFileUrl(previewTake.path)}
+                poster={previewTake.bigThumbnailPath ? pathToFileUrl(previewTake.bigThumbnailPath) : undefined}
+                controls
+                autoPlay={playlist !== null}
+                onEnded={onEnded}
+              />
+            ) : (
+              <div className={styles.noVideo}>
+                {selected?.pendingGenerationId ? 'Generating this scene…' : 'No version yet. Generate this scene.'}
+              </div>
+            )}
+            <div className={styles.playerBar}>
+              <button type="button" className={styles.iconButton} aria-label="Previous scene" onClick={() => step(-1)} disabled={selectedIndex === 0}>
+                <ChevronLeft size={16} />
+              </button>
+              <span>Scene {sceneNumber(selectedIndex)} / {scenes.length.toString().padStart(2, '0')}</span>
+              <button type="button" className={styles.iconButton} aria-label="Next scene" onClick={() => step(1)} disabled={selectedIndex >= scenes.length - 1}>
+                <ChevronRight size={16} />
+              </button>
+              <span className={styles.spacer} />
+              <Badge appearance="overlay" size="sm" text={project.storyboard.resolution} />
+              <Badge appearance="overlay" size="sm" text={project.storyboard.aspectRatio} />
+            </div>
+          </div>
+          <div className={styles.sceneSummary}>
+            <div className={styles.playButtons}>
+              <Button appearance="neutral" hierarchy="secondary" size="md" label="Play Scene" leftIcon={<Play size={14} />} onClick={playScene} disabled={!selectedTake} />
+              <Button appearance="neutral" hierarchy="primary" size="md" label="Play Project" leftIcon={<Play size={14} />} onClick={playProject} />
+            </div>
+            {selected ? (
+              <>
+                <h2 className={styles.summaryTitle}>Scene {sceneNumber(selectedIndex)} · {selected.title}</h2>
+                <p className={styles.summaryMeta}>{formatTime(selected.duration)} · {STATUS_LABEL[selected.status]}{selected.act ? ` · ${selected.act}` : ''}</p>
+                <p className={styles.summaryText}>{selected.prompt || 'No prompt yet.'}</p>
+              </>
+            ) : null}
+          </div>
+        </section>
+
+        <section className={styles.sceneArea}>
+          <div className={styles.toolbar}>
+            <span className={styles.count}>{scenes.length} Scenes · {formatTime(totalSeconds)}</span>
+            <span className={styles.spacer} />
+            <select className={styles.select} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as SceneStatus | 'all')} aria-label="Filter by status">
+              <option value="all">All Status</option>
+              {sceneStatusValues.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}
+            </select>
+            <select className={styles.select} value={project.storyboard.resolution} aria-label="Resolution"
+              onChange={(event) => edit((latest) => ({ ...latest, storyboard: { ...latest.storyboard, resolution: event.target.value } }))}>
+              {RESOLUTION_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <select className={styles.select} value={project.storyboard.aspectRatio} aria-label="Aspect ratio"
+              onChange={(event) => edit((latest) => ({ ...latest, storyboard: { ...latest.storyboard, aspectRatio: event.target.value } }))}>
+              {ASPECT_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <button type="button" className={layout === 'grid' ? styles.toggleOn : styles.toggle} aria-label="Grid view" onClick={() => setLayout('grid')}><LayoutGrid size={16} /></button>
+            <button type="button" className={layout === 'list' ? styles.toggleOn : styles.toggle} aria-label="List view" onClick={() => setLayout('list')}><List size={16} /></button>
+            {missing.length > 0 ? (
+              <Button appearance="neutral" hierarchy="secondary" size="sm" label={`Generate ${missing.length} missing`} leftIcon={<Sparkles size={14} />} disabled={busy} onClick={() => void generate(missing.map((scene) => scene.id))} />
+            ) : null}
+            <Button appearance="neutral" hierarchy="secondary" size="sm" label="Add scene" leftIcon={<Plus size={14} />} onClick={addNewScene} />
+          </div>
+          {message ? <p className={styles.message}>{message}</p> : null}
+
+          <div className={layout === 'grid' ? styles.grid : styles.list}>
+            {visible.map((scene) => {
+              const index = scenes.indexOf(scene)
+              const take = currentVersion(project, scene)
+              const thumb = take?.smallThumbnailPath ?? take?.bigThumbnailPath
+              return (
+                <div
+                  key={scene.id}
+                  role="button"
+                  tabIndex={0}
+                  className={scene.id === selected?.id ? styles.cardSelected : styles.card}
+                  onClick={() => { setPlaylist(null); setSelectedId(scene.id) }}
+                  onKeyDown={(event) => { if (event.key === 'Enter') setSelectedId(scene.id) }}
+                  data-testid="storyboard-scene"
+                >
+                  <div className={styles.thumb}>
+                    {thumb ? <img src={pathToFileUrl(thumb)} alt="" /> : <div className={styles.thumbEmpty}>{scene.pendingGenerationId ? 'Generating…' : 'No version'}</div>}
+                    <span className={styles.badgeSlot}><Badge appearance={STATUS_BADGE[scene.status]} size="sm" text={STATUS_LABEL[scene.status]} /></span>
+                    <span className={styles.duration}>{formatTime(scene.duration)}</span>
+                    {scene.pendingGenerationId ? <span className={styles.generating}><RefreshCw size={12} className={styles.spin} /> Generating</span> : null}
+                  </div>
+                  <div className={styles.cardBody}>
+                    <div className={styles.cardTitleRow}>
+                      <span className={styles.cardTitle}>Scene {sceneNumber(index)} · {scene.title}</span>
+                      <button type="button" className={styles.iconButton} aria-label={`More for ${scene.title}`}
+                        onClick={(event) => { event.stopPropagation(); setMenuSceneId(menuSceneId === scene.id ? null : scene.id) }}>
+                        <MoreHorizontal size={16} />
+                      </button>
+                    </div>
+                    {menuSceneId === scene.id ? (
+                      <div className={styles.menu} onClick={(event) => event.stopPropagation()}>
+                        <button type="button" onClick={() => { edit((latest) => duplicateScene(latest, scene.id)); setMenuSceneId(null) }}><Copy size={14} /> Duplicate</button>
+                        <button type="button" disabled={index === 0} onClick={() => { edit((latest) => moveScene(latest, scene.id, index - 1)); setMenuSceneId(null) }}><ChevronLeft size={14} /> Move earlier</button>
+                        <button type="button" disabled={index === scenes.length - 1} onClick={() => { edit((latest) => moveScene(latest, scene.id, index + 1)); setMenuSceneId(null) }}><ChevronRight size={14} /> Move later</button>
+                        <button type="button" className={styles.danger} onClick={() => {
+                          setMenuSceneId(null)
+                          if (window.confirm(`Delete scene "${scene.title}"? Its generated videos stay in the project's assets.`)) edit((latest) => deleteScene(latest, scene.id))
+                        }}><Trash2 size={14} /> Delete scene</button>
+                      </div>
+                    ) : null}
+                    <p className={styles.line}><span>Prompt</span>{scene.prompt || '—'}</p>
+                    <p className={styles.line}><span>Dialog</span>{scene.dialog || '—'}</p>
+                    {scene.lastError ? <p className={styles.error}>{scene.lastError}</p> : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+
+        <section className={styles.strip} aria-label="Project timeline">
+          <div className={styles.stripHeader}>Project Timeline · {formatTime(totalSeconds)} ({scenes.length} scenes)</div>
+          <div className={styles.stripActs}>
+            {acts.map((group, groupIndex) => (
+              <div key={`${group.act}-${groupIndex}`} className={styles.act} style={{ flexGrow: group.scenes.reduce((sum, item) => sum + item.scene.duration, 0) }}>
+                <div className={styles.actLabel}>{group.act || 'No act'}</div>
+                <div className={styles.actScenes}>
+                  {group.scenes.map(({ scene, index }) => {
+                    const take = currentVersion(project, scene)
+                    const thumb = take?.smallThumbnailPath ?? take?.bigThumbnailPath
+                    return (
+                      <button type="button" key={scene.id} className={scene.id === selected?.id ? styles.stripItemOn : styles.stripItem}
+                        style={{ flexGrow: scene.duration }} onClick={() => { setPlaylist(null); setSelectedId(scene.id) }} aria-label={`Scene ${sceneNumber(index)}`}>
+                        {thumb ? <img src={pathToFileUrl(thumb)} alt="" /> : null}
+                        <span>{sceneNumber(index)} · {formatTime(scene.duration)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {selected ? (
+        <aside className={styles.panel} aria-label="Scene details">
+          <div className={styles.panelHeader}>
+            <h3>Scene {sceneNumber(selectedIndex)}</h3>
+            <Badge appearance={STATUS_BADGE[selected.status]} size="sm" text={STATUS_LABEL[selected.status]} />
+          </div>
+          <SceneField label="Title" value={selected.title} onSave={(title) => editScene(selected.id, { title })} />
+          <div className={styles.row}>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Status</span>
+              <select className={styles.select} value={selected.status} onChange={(event) => editScene(selected.id, { status: event.target.value as SceneStatus })}>
+                {sceneStatusValues.map((status) => <option key={status} value={status}>{STATUS_LABEL[status]}</option>)}
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Length</span>
+              <select className={styles.select} value={selected.duration} onChange={(event) => editScene(selected.id, { duration: Number(event.target.value) })}>
+                {sceneDurationValues.map((value) => <option key={value} value={value}>{value} s</option>)}
+              </select>
+            </label>
+          </div>
+          <SceneField label="Act" value={selected.act} placeholder="e.g. Act I — Setup" onSave={(act) => editScene(selected.id, { act })} />
+          <SceneField label="Prompt" multiline value={selected.prompt} placeholder="What the camera sees: subject, action, setting, lighting, camera." onSave={(prompt) => editScene(selected.id, { prompt })} />
+          <SceneField label="Dialog" multiline value={selected.dialog} placeholder={'Eva: "It\'s even more alone than I imagined."'} onSave={(dialog) => editScene(selected.id, { dialog })} />
+          <SceneField label="Shot notes" multiline value={selected.shotNotes} placeholder="Shot, mood, lighting, camera, VFX. Notes only; not sent to the model." onSave={(shotNotes) => editScene(selected.id, { shotNotes })} />
+
+          <div className={styles.versions}>
+            <span className={styles.fieldLabel}>Versions ({versions.length})</span>
+            {versions.length === 0 ? <p className={styles.muted}>None yet.</p> : null}
+            {versions.map((version) => (
+              <div key={version.index} className={version.current ? styles.versionOn : styles.version}>
+                {version.take.smallThumbnailPath ? <img src={pathToFileUrl(version.take.smallThumbnailPath)} alt="" /> : <span className={styles.versionThumb} />}
+                <span className={styles.versionText}>v{version.index + 1} · {new Date(version.take.createdAt).toLocaleString()}</span>
+                {version.current ? <Badge appearance="brand" size="xs" text="Current" /> : (
+                  <button type="button" className={styles.linkButton} onClick={() => edit((latest) => setCurrentVersion(latest, selected.id, version.index))}>Use</button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {selected.lastError ? <p className={styles.error}>{selected.lastError}</p> : null}
+          <div className={styles.panelActions}>
+            <Button
+              appearance="brand"
+              hierarchy="primary"
+              size="md"
+              label={selected.pendingGenerationId ? 'Generating…' : versions.length ? 'Regenerate' : 'Generate'}
+              leftIcon={<Sparkles size={14} />}
+              disabled={busy || selected.pendingGenerationId !== null || !selected.prompt.trim()}
+              onClick={() => void generate([selected.id])}
+            />
+            <Button appearance="neutral" hierarchy="secondary" size="md" label="Open in Timeline" leftIcon={<Film size={14} />} onClick={openInTimeline} />
+          </div>
+        </aside>
+      ) : null}
+    </div>
+  )
+}

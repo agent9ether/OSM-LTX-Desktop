@@ -48,7 +48,7 @@ export const effectTypeValues = [
 export const effectMaskShapeValues = ['rectangle', 'ellipse'] as const
 export const letterboxAspectRatioValues = ['2.35:1', '2.39:1', '2.76:1', '1.85:1', '4:3', 'custom'] as const
 export const viewTypeValues = ['home', 'project'] as const
-export const projectTabValues = ['gen-space', 'video-editor'] as const
+export const projectTabValues = ['storyboard', 'gen-space', 'video-editor'] as const
 
 export const transitionTypeSchema = z.enum(transitionTypeValues)
 export const viewTypeSchema = z.enum(viewTypeValues)
@@ -347,6 +347,37 @@ export const timelineSchema = z.object({
 
 export const assetBinsSchema = z.record(z.string(), z.string())
 
+// OSM: Storyboard. A scene is one shot of the film: its prompt, dialog and notes, a review status,
+// and its generated versions. The versions are the takes of one video asset (``assetId``), so the
+// editor's own take switching works on them; the asset's active take is the scene's current version.
+export const sceneStatusValues = ['draft', 'needs-edit', 'approved', 'regenerate'] as const
+export const sceneDurationValues = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20] as const
+
+export const sceneSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  act: z.string().default(''),
+  prompt: z.string().default(''),
+  dialog: z.string().default(''),
+  shotNotes: z.string().default(''),
+  status: z.enum(sceneStatusValues).default('draft'),
+  // Seconds; one of sceneDurationValues.
+  duration: z.number().default(5),
+  assetId: z.string().nullable().default(null),
+  // A queued or running generation for this scene; its output becomes a new take.
+  pendingGenerationId: z.string().nullable().default(null),
+  lastError: z.string().nullable().default(null),
+  createdAt: z.number(),
+})
+
+export const storyboardSettingsSchema = z.object({
+  resolution: z.string().default('540p'),
+  aspectRatio: z.string().default('16:9'),
+  fps: z.number().default(24),
+})
+
+export const DEFAULT_STORYBOARD_SETTINGS = storyboardSettingsSchema.parse({})
+
 export const projectV2Schema = z.object({
   version: z.literal(2),
   id: z.string(),
@@ -357,6 +388,8 @@ export const projectV2Schema = z.object({
   assets: z.array(assetSchema),
   timelines: z.array(timelineSchema),
   activeTimelineId: z.string().optional(),
+  scenes: z.array(sceneSchema).default([]),
+  storyboard: storyboardSettingsSchema.default(DEFAULT_STORYBOARD_SETTINGS),
 })
 
 const assetV1Schema = assetSchema
@@ -406,6 +439,9 @@ export type ProjectV2 = z.infer<typeof projectV2Schema>
 export type Project = ProjectV2
 export type ViewType = z.infer<typeof viewTypeSchema>
 export type ProjectTab = z.infer<typeof projectTabSchema>
+export type Scene = z.infer<typeof sceneSchema>
+export type SceneStatus = z.infer<typeof sceneSchema.shape.status>
+export type StoryboardSettings = z.infer<typeof storyboardSettingsSchema>
 
 export function createAssetBinId(): string {
   return `bin-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`

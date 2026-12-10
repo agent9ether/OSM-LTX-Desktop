@@ -78,3 +78,24 @@ call to the window (`/api/editor-bridge/poll`), which runs it with the editor's 
 - any other project is changed and saved directly (undo is not available for it).
 
 Deleting projects is deliberately not a tool.
+
+## Storyboard tools
+
+A project's Storyboard tab holds its scenes in order. `get_project` lists them under `scenes`
+(id, number, title, act, status, length, prompt, dialog, shot notes, versions, current video).
+
+| Tool | What it does |
+|---|---|
+| `add_scene` | Adds a scene (title, prompt, dialog, shot notes, act, length, status), at the end or after another |
+| `update_scene` | Changes a scene's text, length or status (`draft`, `needs-edit`, `approved`, `regenerate`) |
+| `move_scene` | Moves a scene to another position (1 = first) |
+| `generate_scene` | Queues a new version from the scene's prompt and dialog; returns its `generation_id` |
+| `set_scene_version` | Picks which generated version is current (1 = first) |
+| `storyboard_to_timeline` | Lays every scene's current version out, in order, as a new "Storyboard cut" timeline |
+
+Scene lengths are 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18 or 20 seconds. Generations use the
+storyboard's resolution and aspect ratio (set on the Storyboard tab). A finished generation
+becomes the scene's newest version and its current one by itself, while the app is open; follow
+it with `wait_for_generation`, then `get_project`. Shot notes are for people and are not sent to
+the model. `storyboard_to_timeline` never changes existing timelines. Deleting scenes is
+deliberately not a tool.

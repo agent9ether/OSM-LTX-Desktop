@@ -28,6 +28,19 @@ import {
 import { getOpenEditor } from './editor-bridge-registry'
 import { getEditorModel, updatedProject } from './editor-project-bridging'
 import { createInitialEditorState, type EditorState } from './editor-state'
+import { loadEditorDocument } from './editor-actions'
+import {
+  addScene,
+  buildStoryboardTimeline,
+  createScene,
+  currentVersion,
+  moveScene,
+  sceneVersions,
+  setCurrentVersion,
+  updateScene,
+  type SceneEdit,
+} from '../storyboard/storyboard-model'
+import { sceneStatusValues, type SceneStatus } from '../../types/project-model'
 
 const MEDIA_PROBE_TIMEOUT_MS = 15000
 
@@ -140,6 +153,65 @@ function timelineEdit(args: ArgReader, run: (state: EditorState) => EditResult) 
   return (state: EditorState) => run(withTimeline(state, timelineId))
 }
 
+function sceneEdit(args: ArgReader): SceneEdit {
+  const edit: SceneEdit = {}
+  for (const [field, key] of [['act', 'act'], ['prompt', 'prompt'], ['dialog', 'dialog'], ['shotNotes', 'shot_notes']] as const) {
+    const value = args.optionalString(key)
+    if (value !== undefined) edit[field] = value
+  }
+  const status = args.optionalString('status')
+  if (status !== undefined) {
+    if (!(sceneStatusValues as readonly string[]).includes(status)) {
+      throw new EditorBridgeError(`'status' must be one of ${sceneStatusValues.join(', ')}.`)
+    }
+    edit.status = status as SceneStatus
+  }
+  const duration = args.optionalNumber('duration')
+  if (duration !== undefined) edit.duration = duration
+  return edit
+}
+
+function saveProject(projects: ProjectsApi, projectId: string, change: (project: Project) => Project): void {
+  projects.setProject(projectId, change(requireProject(projectId)))
+}
+
+function describeScenes(project: Project): Record<string, unknown>[] {
+  return project.scenes.map((scene, index) => {
+    const take = currentVersion(project, scene)
+    const versions = sceneVersions(project, scene)
+    return {
+      id: scene.id,
+      number: index + 1,
+      title: scene.title,
+      act: scene.act,
+      status: scene.status,
+      duration: scene.duration,
+      prompt: scene.prompt,
+      dialog: scene.dialog,
+      shot_notes: scene.shotNotes,
+      versions: versions.length,
+      current_version: versions.find((version) => version.current) ? versions.findIndex((version) => version.current) + 1 : null,
+      current_video: take?.path ?? null,
+      generating: scene.pendingGenerationId !== null,
+      last_error: scene.lastError,
+    }
+  })
+}
+
+/** Lay the scenes' current versions out as a new timeline. With the project open in the editor, the
+ * editor's unsaved state is the base and the result goes into the editor (one Undo step). */
+function storyboardToTimeline(projects: ProjectsApi, projectId: string): JsonObject {
+  const saved = requireProject(projectId)
+  const store = getOpenEditor(projectId)
+  const base = store ? updatedProject(saved, store.getState().state.editorModel) : saved
+  const built = buildStoryboardTimeline(base)
+  if (store) {
+    store.getState().setStateWithHistory((prev) => loadEditorDocument(prev, getEditorModel(built.project)))
+  }
+  projects.setProject(projectId, built.project)
+  return { timeline_id: built.timelineId, skipped_scenes: built.skipped, applied_to: store ? 'open editor' : 'saved project' }
+}
+
 export async function runEditorCommand(projects: ProjectsApi, op: string, rawArgs: JsonObject): Promise<JsonObject> {
   const args = readArgs(rawArgs)
   switch (op) {
@@ -166,8 +238,48 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
         name: project.name,
         open_in_editor: getOpenEditor(projectId) !== undefined,
         ...describeEditorState(currentState(projectId)),
+        storyboard: project.storyboard,
+        scenes: describeScenes(project),
       }
     }
+    case 'add_scene': {
+      const projectId = args.string('project_id')
+      const scene = createScene({ title: args.string('title'), ...sceneEdit(args) })
+      saveProject(projects, projectId, (project) => addScene(project, scene, args.optionalString('after_scene_id') ?? null))
+      return { scene_id: scene.id }
+    }
+    case 'update_scene': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      const title = args.optionalString('title')
+      saveProject(projects, projectId, (project) => updateScene(project, sceneId, { ...sceneEdit(args), ...(title ? { title } : {}) }))
+      return { scene_id: sceneId }
+    }
+    case 'move_scene': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      const position = args.number('position')
+      saveProject(projects, projectId, (project) => moveScene(project, sceneId, Math.round(position) - 1))
+      return { scene_id: sceneId }
+    }
+    case 'set_scene_version': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      const version = args.number('version')
+      saveProject(projects, projectId, (project) => setCurrentVersion(project, sceneId, Math.round(version) - 1))
+      return { scene_id: sceneId, current_version: Math.round(version) }
+    }
+    case 'generate_scene': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      requireProject(projectId)
+      // Loaded on use: the generation client is not needed for any other command.
+      const { queueSceneGeneration } = await import('../storyboard/scene-generation')
+      const generationId = await queueSceneGeneration(projects, projectId, sceneId)
+      return { scene_id: sceneId, generation_id: generationId }
+    }
+    case 'storyboard_to_timeline':
+      return storyboardToTimeline(projects, args.string('project_id'))
     case 'create_project': {
       const project = projects.createProject(args.string('name'))
       return { project_id: project.id, timeline_id: project.activeTimelineId ?? null }

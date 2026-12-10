@@ -263,6 +263,12 @@ EditorOp = Literal[
     "split_clip",
     "delete_clips",
     "undo",
+    "add_scene",
+    "update_scene",
+    "move_scene",
+    "set_scene_version",
+    "generate_scene",
+    "storyboard_to_timeline",
 ]
 
 

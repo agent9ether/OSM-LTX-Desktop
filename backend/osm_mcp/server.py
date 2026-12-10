@@ -296,6 +296,99 @@ def _register_editor_tools(mcp: FastMCP, run: Callable[[Callable[[OsmBackend], J
         """Undo the last edit in a project that is open in the editor (each editor tool call is one step)."""
         return await run(lambda backend: editor.command(backend, "undo", project_id=project_id))
 
+    _register_storyboard_tools(mcp, run)
+
+
+SceneId = Annotated[str, Field(description="A scene id from get_project's scenes.")]
+SceneStatus = Literal["draft", "needs-edit", "approved", "regenerate"]
+SceneLength = Literal[2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+
+
+def _register_storyboard_tools(
+    mcp: FastMCP, run: Callable[[Callable[[OsmBackend], JsonDict]], Awaitable[JsonDict]]
+) -> None:
+    """Storyboard tools: a project's scenes in order. get_project lists them (``scenes``)."""
+
+    @mcp.tool()
+    async def add_scene(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        title: str,
+        prompt: Annotated[
+            str | None, Field(description="What the camera sees: subject, action, setting, lighting, camera.")
+        ] = None,
+        dialog: Annotated[str | None, Field(description='Spoken lines, e.g. Eva: "Hello." Sent to the model.')] = None,
+        shot_notes: Annotated[str | None, Field(description="Notes for people; not sent to the model.")] = None,
+        act: Annotated[str | None, Field(description='Group label, e.g. "Act I — Setup".')] = None,
+        duration: SceneLength | None = None,
+        status: SceneStatus | None = None,
+        after_scene_id: Annotated[str | None, Field(description="Insert after this scene. Omit to add at the end.")] = None,
+    ) -> dict[str, object]:
+        """Add a scene to the project's storyboard. Returns its scene_id."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "add_scene", project_id=project_id, title=title, prompt=prompt, dialog=dialog,
+                shot_notes=shot_notes, act=act, duration=duration, status=status, after_scene_id=after_scene_id,
+            )
+        )
+
+    @mcp.tool()
+    async def update_scene(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        title: str | None = None,
+        prompt: str | None = None,
+        dialog: str | None = None,
+        shot_notes: str | None = None,
+        act: str | None = None,
+        duration: SceneLength | None = None,
+        status: SceneStatus | None = None,
+    ) -> dict[str, object]:
+        """Change a scene's text, length or review status. Omitted fields stay as they are."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "update_scene", project_id=project_id, scene_id=scene_id, title=title, prompt=prompt,
+                dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status,
+            )
+        )
+
+    @mcp.tool()
+    async def move_scene(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        position: Annotated[int, Field(ge=1, description="New scene number, 1 = first.")],
+    ) -> dict[str, object]:
+        """Move a scene to another place in the storyboard."""
+        return await run(
+            lambda backend: editor.command(backend, "move_scene", project_id=project_id, scene_id=scene_id, position=position)
+        )
+
+    @mcp.tool()
+    async def generate_scene(project_id: ProjectId, scene_id: SceneId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Queue a new version of a scene from its prompt and dialog, at the storyboard's resolution and
+        aspect ratio. When it finishes it becomes the scene's current version on its own; follow it with
+        wait_for_generation(generation_id), then get_project."""
+        return await run(
+            lambda backend: editor.command(backend, "generate_scene", project_id=project_id, scene_id=scene_id)
+        )
+
+    @mcp.tool()
+    async def set_scene_version(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        version: Annotated[int, Field(ge=1, description="Version number, 1 = the first generated.")],
+    ) -> dict[str, object]:
+        """Choose which generated version of a scene is current (used by Play Project and the timeline)."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "set_scene_version", project_id=project_id, scene_id=scene_id, version=version
+            )
+        )
+
+    @mcp.tool()
+    async def storyboard_to_timeline(project_id: ProjectId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Lay every scene's current version out, in scene order, as a new timeline named "Storyboard cut".
+        Existing timelines are not changed. Scenes without a version are skipped and listed."""
+        return await run(lambda backend: editor.command(backend, "storyboard_to_timeline", project_id=project_id))
 
 
 def main() -> None:
