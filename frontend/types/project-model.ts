@@ -48,7 +48,7 @@ export const effectTypeValues = [
 export const effectMaskShapeValues = ['rectangle', 'ellipse'] as const
 export const letterboxAspectRatioValues = ['2.35:1', '2.39:1', '2.76:1', '1.85:1', '4:3', 'custom'] as const
 export const viewTypeValues = ['home', 'project'] as const
-export const projectTabValues = ['storyboard', 'gen-space', 'video-editor'] as const
+export const projectTabValues = ['storyboard', 'ingredients', 'gen-space', 'video-editor'] as const
 
 export const transitionTypeSchema = z.enum(transitionTypeValues)
 export const viewTypeSchema = z.enum(viewTypeValues)
@@ -353,6 +353,47 @@ export const assetBinsSchema = z.record(z.string(), z.string())
 export const sceneStatusValues = ['draft', 'needs-edit', 'approved', 'regenerate'] as const
 export const sceneDurationValues = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20] as const
 
+// OSM: Ingredients library. Reusable characters, props, wardrobe, locations, vehicles and styles
+// with reference images and a prompt snippet. A scene lists the ingredients it uses; generating it
+// adds their snippets to the prompt, and can start from one ingredient's main image.
+export const ingredientTypeValues = ['character', 'prop', 'wardrobe', 'location', 'vehicle', 'style'] as const
+
+export const ingredientImageSchema = z.object({
+  path: z.string(),
+  smallThumbnailPath: z.string().optional(),
+  bigThumbnailPath: z.string().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  createdAt: z.number(),
+})
+
+export const ingredientVersionSchema = z.object({
+  number: z.number(),
+  note: z.string(),
+  createdAt: z.number(),
+  description: z.string(),
+  promptSnippet: z.string(),
+  images: z.array(ingredientImageSchema),
+})
+
+export const ingredientSchema = z.object({
+  id: z.string(),
+  type: z.enum(ingredientTypeValues),
+  name: z.string(),
+  description: z.string().default(''),
+  tags: z.array(z.string()).default([]),
+  promptSnippet: z.string().default(''),
+  notes: z.string().default(''),
+  // LoRA strength for the Ingredients IC-LoRA, used once GGUF transformers take LoRAs.
+  strength: z.number().default(1),
+  images: z.array(ingredientImageSchema).default([]),
+  // The image used as the scene's start frame and as the card's main picture.
+  mainImageIndex: z.number().default(0),
+  versions: z.array(ingredientVersionSchema).default([]),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+
 export const sceneSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -367,6 +408,9 @@ export const sceneSchema = z.object({
   // A queued or running generation for this scene; its output becomes a new take.
   pendingGenerationId: z.string().nullable().default(null),
   lastError: z.string().nullable().default(null),
+  ingredientIds: z.array(z.string()).default([]),
+  // Generate from this ingredient's main image (image-to-video). Null = text-to-video.
+  startFrameIngredientId: z.string().nullable().default(null),
   createdAt: z.number(),
 })
 
@@ -389,6 +433,7 @@ export const projectV2Schema = z.object({
   timelines: z.array(timelineSchema),
   activeTimelineId: z.string().optional(),
   scenes: z.array(sceneSchema).default([]),
+  ingredients: z.array(ingredientSchema).default([]),
   storyboard: storyboardSettingsSchema.default(DEFAULT_STORYBOARD_SETTINGS),
 })
 
@@ -442,6 +487,9 @@ export type ProjectTab = z.infer<typeof projectTabSchema>
 export type Scene = z.infer<typeof sceneSchema>
 export type SceneStatus = z.infer<typeof sceneSchema.shape.status>
 export type StoryboardSettings = z.infer<typeof storyboardSettingsSchema>
+export type Ingredient = z.infer<typeof ingredientSchema>
+export type IngredientType = z.infer<typeof ingredientSchema.shape.type>
+export type IngredientImage = z.infer<typeof ingredientImageSchema>
 
 export function createAssetBinId(): string {
   return `bin-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`

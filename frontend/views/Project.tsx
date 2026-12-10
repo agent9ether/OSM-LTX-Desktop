@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Sparkles, Film, LayoutGrid } from 'lucide-react'
+import { Sparkles, Film, LayoutGrid, Layers } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router'
 import { Text } from '@ds/Text/Text'
 // eslint-disable-next-line no-restricted-imports
@@ -11,6 +11,7 @@ import { paths } from '../paths'
 import { GenSpace } from './GenSpace'
 import { VideoEditor } from './VideoEditor'
 import { Storyboard } from './storyboard/Storyboard'
+import { Ingredients } from './ingredients/Ingredients'
 import type { ProjectTab } from '../types/project-model'
 import {
   hasVisualAssetMetadataForMigration,
@@ -116,6 +117,7 @@ export function Project() {
 
   const tabs: { id: ProjectTab; label: string; icon: ReactNode }[] = [
     { id: 'storyboard', label: 'Storyboard', icon: <LayoutGrid className={styles.tabIcon} /> },
+    { id: 'ingredients', label: 'Ingredients', icon: <Layers className={styles.tabIcon} /> },
     { id: 'gen-space', label: 'Gen Space', icon: <Sparkles className={styles.tabIcon} /> },
     { id: 'video-editor', label: 'Timeline', icon: <Film className={styles.tabIcon} /> },
   ]
@@ -185,6 +187,8 @@ export function Project() {
       <div className={styles.main}>
         {currentTab === 'storyboard' ? (
           <Storyboard project={activeProject} />
+        ) : currentTab === 'ingredients' ? (
+          <Ingredients project={activeProject} />
         ) : currentTab === 'gen-space' ? (
           <GenSpace />
         ) : (

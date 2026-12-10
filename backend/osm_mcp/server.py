@@ -390,6 +390,108 @@ def _register_storyboard_tools(
         Existing timelines are not changed. Scenes without a version are skipped and listed."""
         return await run(lambda backend: editor.command(backend, "storyboard_to_timeline", project_id=project_id))
 
+    _register_ingredient_tools(mcp, run)
+
+
+IngredientId = Annotated[str, Field(description="An ingredient id from get_project's ingredients.")]
+IngredientType = Literal["character", "prop", "wardrobe", "location", "vehicle", "style"]
+ImagePaths = Annotated[list[str], Field(description="Absolute paths of reference images (png, jpg, webp).")]
+
+
+def _register_ingredient_tools(
+    mcp: FastMCP, run: Callable[[Callable[[OsmBackend], JsonDict]], Awaitable[JsonDict]]
+) -> None:
+    """Ingredients: reusable characters, props, wardrobe, locations, vehicles and styles of a project.
+    get_project lists them (``ingredients``)."""
+
+    @mcp.tool()
+    async def add_ingredient(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        type: IngredientType,
+        name: str,
+        prompt_snippet: Annotated[
+            str | None,
+            Field(description="How it looks, in prompt words. Added to the prompt of every scene it is linked to."),
+        ] = None,
+        description: Annotated[str | None, Field(description="For people; not sent to the model.")] = None,
+        tags: list[str] | None = None,
+        notes: str | None = None,
+        strength: Annotated[float | None, Field(ge=0, le=2, description="Ingredients LoRA strength (for later).")] = None,
+        image_paths: Annotated[list[str] | None, Field(description="Reference images to copy into the project.")] = None,
+    ) -> dict[str, object]:
+        """Create an ingredient. Returns its ingredient_id."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "add_ingredient", project_id=project_id, type=type, name=name, prompt_snippet=prompt_snippet,
+                description=description, tags=tags, notes=notes, strength=strength, image_paths=image_paths,
+            )
+        )
+
+    @mcp.tool()
+    async def update_ingredient(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        ingredient_id: IngredientId,
+        name: str | None = None,
+        type: IngredientType | None = None,
+        prompt_snippet: str | None = None,
+        description: str | None = None,
+        tags: Annotated[list[str] | None, Field(description="Replaces all tags.")] = None,
+        notes: str | None = None,
+        strength: Annotated[float | None, Field(ge=0, le=2)] = None,
+    ) -> dict[str, object]:
+        """Change an ingredient. Omitted fields stay as they are."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "update_ingredient", project_id=project_id, ingredient_id=ingredient_id, name=name, type=type,
+                prompt_snippet=prompt_snippet, description=description, tags=tags, notes=notes, strength=strength,
+            )
+        )
+
+    @mcp.tool()
+    async def add_ingredient_images(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId, ingredient_id: IngredientId, image_paths: ImagePaths
+    ) -> dict[str, object]:
+        """Add reference images to an ingredient (copied into the project). The first image is its main one."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "add_ingredient_images", project_id=project_id, ingredient_id=ingredient_id, image_paths=image_paths
+            )
+        )
+
+    @mcp.tool()
+    async def link_ingredient(project_id: ProjectId, scene_id: SceneId, ingredient_id: IngredientId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Use an ingredient in a scene: its prompt snippet is added to the scene's prompt when generating."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "link_ingredient", project_id=project_id, scene_id=scene_id, ingredient_id=ingredient_id
+            )
+        )
+
+    @mcp.tool()
+    async def unlink_ingredient(project_id: ProjectId, scene_id: SceneId, ingredient_id: IngredientId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Stop using an ingredient in a scene."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "unlink_ingredient", project_id=project_id, scene_id=scene_id, ingredient_id=ingredient_id
+            )
+        )
+
+    @mcp.tool()
+    async def set_scene_start_frame(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        ingredient_id: Annotated[
+            str | None, Field(description="Start from this ingredient's main image. Omit for text-to-video.")
+        ] = None,
+    ) -> dict[str, object]:
+        """Make a scene start from an ingredient's main image (image-to-video), linking it if needed; or
+        clear it to generate from text only."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "set_scene_start_frame", project_id=project_id, scene_id=scene_id, ingredient_id=ingredient_id
+            )
+        )
+
 
 def main() -> None:
     build_server().run("stdio")

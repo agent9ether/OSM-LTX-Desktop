@@ -99,3 +99,24 @@ becomes the scene's newest version and its current one by itself, while the app 
 it with `wait_for_generation`, then `get_project`. Shot notes are for people and are not sent to
 the model. `storyboard_to_timeline` never changes existing timelines. Deleting scenes is
 deliberately not a tool.
+
+## Ingredients tools
+
+A project's Ingredients tab holds reusable characters, props, wardrobe, locations, vehicles and
+styles. `get_project` lists them under `ingredients` (with the scene numbers that use each one).
+
+| Tool | What it does |
+|---|---|
+| `add_ingredient` | Creates one (type, name, prompt snippet, description, tags, notes, strength, reference images) |
+| `update_ingredient` | Changes its fields; omitted ones stay |
+| `add_ingredient_images` | Copies more reference images into the project (the first is the main image) |
+| `link_ingredient` / `unlink_ingredient` | Uses an ingredient in a scene, or stops using it |
+| `set_scene_start_frame` | Starts a scene from an ingredient's main image (image-to-video), or clears it |
+
+When a scene is generated, each linked ingredient's prompt snippet is added to its prompt
+("Details: Eva (character): …"), between the scene prompt and the dialog. With a start frame
+the scene is generated image-to-video from that ingredient's main image.
+
+Reference images are also kept for the Ingredients IC-LoRA, which needs LoRA support for GGUF
+transformers (not available yet); `strength` is stored for it. Image paths are all checked
+before any is copied. Deleting ingredients is deliberately not a tool.

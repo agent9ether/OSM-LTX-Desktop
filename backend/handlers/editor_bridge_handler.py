@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 # A window that polled this recently is between two polls, not gone.
 CONNECTED_GRACE_SECONDS = 10.0
 # Copying a big file into the project and making its thumbnails takes a while.
-_OP_TIMEOUT_SECONDS: dict[EditorOp, float] = {"add_media": 50.0}
+_OP_TIMEOUT_SECONDS: dict[EditorOp, float] = {"add_media": 50.0, "add_ingredient": 50.0, "add_ingredient_images": 50.0}
 DEFAULT_OP_TIMEOUT_SECONDS = 15.0
 
 

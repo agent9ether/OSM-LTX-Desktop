@@ -10,6 +10,8 @@ import {
   sceneDurationValues,
   type Asset,
   type AssetTake,
+  type Ingredient,
+  type IngredientImage,
   type Project,
   type Scene,
 } from '../../types/project-model.ts'
@@ -44,6 +46,8 @@ export function createScene(fields: Partial<Omit<Scene, 'id' | 'createdAt'>> = {
     assetId: null,
     pendingGenerationId: null,
     lastError: null,
+    ingredientIds: [...(fields.ingredientIds ?? [])],
+    startFrameIngredientId: fields.startFrameIngredientId ?? null,
     id: makeId('scene'),
     createdAt: Date.now(),
   }
@@ -228,12 +232,34 @@ export function markGenerationFailed(project: Project, sceneId: string, generati
 
 // ---- generation -----------------------------------------------------------------------------
 
-/** The text sent to the video model: the prompt, then the dialog as spoken lines. */
-export function scenePrompt(scene: Scene): string {
+/**
+ * The text sent to the video model: the prompt, then the linked ingredients' prompt snippets (so a
+ * character or location looks the same in every scene), then the dialog as spoken lines.
+ */
+export function scenePrompt(scene: Scene, ingredients: readonly Ingredient[] = []): string {
   const prompt = scene.prompt.trim()
   const dialog = scene.dialog.trim()
   if (!prompt) throw new StoryboardError(`Scene '${scene.title}' has no prompt yet.`)
-  return dialog ? `${prompt}\n\nDialogue: ${dialog}` : prompt
+  const details = scene.ingredientIds
+    .map((id) => ingredients.find((ingredient) => ingredient.id === id))
+    .filter((ingredient): ingredient is Ingredient => ingredient !== undefined && ingredient.promptSnippet.trim() !== '')
+    .map((ingredient) => {
+      const snippet = ingredient.promptSnippet.trim()
+      // Each entry ends a sentence, so the next ingredient's name does not run into this snippet.
+      return `${ingredient.name} (${ingredient.type}): ${/[.!?]$/.test(snippet) ? snippet : `${snippet}.`}`
+    })
+  const parts = [prompt]
+  if (details.length) parts.push(`Details: ${details.join(' ')}`)
+  if (dialog) parts.push(`Dialogue: ${dialog}`)
+  return parts.join('\n\n')
+}
+
+/** The image a scene starts from (its start-frame ingredient's main image), or null for text-to-video. */
+export function sceneStartImage(project: Project, scene: Scene): IngredientImage | null {
+  if (!scene.startFrameIngredientId) return null
+  const ingredient = project.ingredients.find((candidate) => candidate.id === scene.startFrameIngredientId)
+  if (!ingredient) return null
+  return ingredient.images[ingredient.mainImageIndex] ?? ingredient.images[0] ?? null
 }
 
 // ---- timeline -------------------------------------------------------------------------------

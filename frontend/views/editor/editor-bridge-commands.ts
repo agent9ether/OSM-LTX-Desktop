@@ -40,7 +40,22 @@ import {
   updateScene,
   type SceneEdit,
 } from '../storyboard/storyboard-model'
-import { sceneStatusValues, type SceneStatus } from '../../types/project-model'
+import { sceneStatusValues, type IngredientImage, type SceneStatus } from '../../types/project-model'
+import {
+  addIngredient,
+  addIngredientImages,
+  createIngredient,
+  findIngredient,
+  ingredientUsage,
+  isIngredientType,
+  linkIngredient,
+  mainImage,
+  setStartFrame,
+  unlinkIngredient,
+  updateIngredient,
+  type IngredientEdit,
+} from '../ingredients/ingredients-model'
+import { ingredientTypeValues } from '../../types/project-model'
 
 const MEDIA_PROBE_TIMEOUT_MS = 15000
 
@@ -171,6 +186,59 @@ function sceneEdit(args: ArgReader): SceneEdit {
   return edit
 }
 
+function optionalStringList(raw: JsonObject, name: string): string[] {
+  const value = raw[name]
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new EditorBridgeError(`'${name}' must be a list of strings.`)
+  }
+  return value as string[]
+}
+
+function ingredientEdit(args: ArgReader, raw: JsonObject): IngredientEdit {
+  const changes: IngredientEdit = {}
+  for (const [field, key] of [['description', 'description'], ['promptSnippet', 'prompt_snippet'], ['notes', 'notes']] as const) {
+    const value = args.optionalString(key)
+    if (value !== undefined) changes[field] = value
+  }
+  if (raw.tags !== undefined && raw.tags !== null) changes.tags = optionalStringList(raw, 'tags')
+  const strength = args.optionalNumber('strength')
+  if (strength !== undefined) changes.strength = strength
+  return changes
+}
+
+/** Copy image files into the project folder (with thumbnails). Every path is checked before any is
+ * copied, so a bad path leaves no stray copies behind. */
+async function copyImages(projectId: string, paths: string[]): Promise<IngredientImage[]> {
+  for (const path of paths) {
+    if (mediaType(path) !== 'image') throw new EditorBridgeError(`'${path}' is not an image.`)
+  }
+  const images: IngredientImage[] = []
+  for (const path of paths) {
+    const copied = await addVisualAssetToProject(path, projectId, 'image')
+    if (!copied) throw new EditorBridgeError(`Could not copy '${path}' into the project. Check that the file exists.`)
+    images.push({ ...copied, createdAt: Date.now() })
+  }
+  return images
+}
+
+function describeIngredients(project: Project): Record<string, unknown>[] {
+  return project.ingredients.map((ingredient) => ({
+    id: ingredient.id,
+    type: ingredient.type,
+    name: ingredient.name,
+    description: ingredient.description,
+    tags: ingredient.tags,
+    prompt_snippet: ingredient.promptSnippet,
+    notes: ingredient.notes,
+    strength: ingredient.strength,
+    images: ingredient.images.length,
+    main_image: mainImage(ingredient)?.path ?? null,
+    versions: ingredient.versions.length,
+    used_in_scenes: ingredientUsage(project, ingredient.id).map(({ number }) => number),
+  }))
+}
+
 function saveProject(projects: ProjectsApi, projectId: string, change: (project: Project) => Project): void {
   projects.setProject(projectId, change(requireProject(projectId)))
 }
@@ -240,6 +308,7 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
         ...describeEditorState(currentState(projectId)),
         storyboard: project.storyboard,
         scenes: describeScenes(project),
+        ingredients: describeIngredients(project),
       }
     }
     case 'add_scene': {
@@ -277,6 +346,54 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const { queueSceneGeneration } = await import('../storyboard/scene-generation')
       const generationId = await queueSceneGeneration(projects, projectId, sceneId)
       return { scene_id: sceneId, generation_id: generationId }
+    }
+    case 'add_ingredient': {
+      const projectId = args.string('project_id')
+      requireProject(projectId)
+      const type = args.string('type')
+      if (!isIngredientType(type)) throw new EditorBridgeError(`'type' must be one of ${ingredientTypeValues.join(', ')}.`)
+      const images = await copyImages(projectId, optionalStringList(rawArgs, 'image_paths'))
+      const ingredient = createIngredient({ type, name: args.string('name'), ...ingredientEdit(args, rawArgs), images })
+      saveProject(projects, projectId, (project) => addIngredient(project, ingredient))
+      return { ingredient_id: ingredient.id, images: images.length }
+    }
+    case 'update_ingredient': {
+      const projectId = args.string('project_id')
+      const ingredientId = args.string('ingredient_id')
+      const changes = ingredientEdit(args, rawArgs)
+      const type = args.optionalString('type')
+      if (type !== undefined) {
+        if (!isIngredientType(type)) throw new EditorBridgeError(`'type' must be one of ${ingredientTypeValues.join(', ')}.`)
+        changes.type = type
+      }
+      const name = args.optionalString('name')
+      if (name !== undefined) changes.name = name
+      saveProject(projects, projectId, (project) => updateIngredient(project, ingredientId, changes))
+      return { ingredient_id: ingredientId }
+    }
+    case 'add_ingredient_images': {
+      const projectId = args.string('project_id')
+      const ingredientId = args.string('ingredient_id')
+      findIngredient(requireProject(projectId), ingredientId)
+      const images = await copyImages(projectId, args.stringList('image_paths'))
+      saveProject(projects, projectId, (project) => addIngredientImages(project, ingredientId, images))
+      return { ingredient_id: ingredientId, added: images.length }
+    }
+    case 'link_ingredient': {
+      const projectId = args.string('project_id')
+      saveProject(projects, projectId, (project) => linkIngredient(project, args.string('scene_id'), args.string('ingredient_id')))
+      return { linked: true }
+    }
+    case 'unlink_ingredient': {
+      const projectId = args.string('project_id')
+      saveProject(projects, projectId, (project) => unlinkIngredient(project, args.string('scene_id'), args.string('ingredient_id')))
+      return { linked: false }
+    }
+    case 'set_scene_start_frame': {
+      const projectId = args.string('project_id')
+      const ingredientId = args.optionalString('ingredient_id') ?? null
+      saveProject(projects, projectId, (project) => setStartFrame(project, args.string('scene_id'), ingredientId))
+      return { start_frame_ingredient_id: ingredientId }
     }
     case 'storyboard_to_timeline':
       return storyboardToTimeline(projects, args.string('project_id'))

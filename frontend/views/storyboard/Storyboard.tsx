@@ -20,6 +20,14 @@ import {
 } from '../../types/project-model'
 import { queueSceneGeneration } from './scene-generation'
 import {
+  INGREDIENT_TYPE_LABEL,
+  linkIngredient,
+  mainImage,
+  sceneIngredients,
+  setStartFrame,
+  unlinkIngredient,
+} from '../ingredients/ingredients-model'
+import {
   StoryboardError,
   addScene,
   buildStoryboardTimeline,
@@ -417,6 +425,41 @@ export function Storyboard({ project }: { project: Project }) {
           <SceneField label="Prompt" multiline value={selected.prompt} placeholder="What the camera sees: subject, action, setting, lighting, camera." onSave={(prompt) => editScene(selected.id, { prompt })} />
           <SceneField label="Dialog" multiline value={selected.dialog} placeholder={'Eva: "It\'s even more alone than I imagined."'} onSave={(dialog) => editScene(selected.id, { dialog })} />
           <SceneField label="Shot notes" multiline value={selected.shotNotes} placeholder="Shot, mood, lighting, camera, VFX. Notes only; not sent to the model." onSave={(shotNotes) => editScene(selected.id, { shotNotes })} />
+
+          <div className={styles.field}>
+            <span className={styles.fieldLabel}>Ingredients ({selected.ingredientIds.length})</span>
+            <div className={styles.chips}>
+              {sceneIngredients(project, selected).map((ingredient) => {
+                const image = mainImage(ingredient)
+                return (
+                  <span key={ingredient.id} className={styles.chip} title={`${INGREDIENT_TYPE_LABEL[ingredient.type]}: ${ingredient.promptSnippet || 'no prompt snippet'}`}>
+                    {image ? <img src={pathToFileUrl(image.smallThumbnailPath ?? image.path)} alt="" /> : null}
+                    {ingredient.name}
+                    <button type="button" aria-label={`Remove ${ingredient.name}`} onClick={() => edit((latest) => unlinkIngredient(latest, selected.id, ingredient.id))}>×</button>
+                  </span>
+                )
+              })}
+            </div>
+            {project.ingredients.length ? (
+              <select className={styles.select} value="" aria-label="Add ingredient"
+                onChange={(event) => { if (event.target.value) edit((latest) => linkIngredient(latest, selected.id, event.target.value)) }}>
+                <option value="">Add ingredient…</option>
+                {project.ingredients.filter((ingredient) => !selected.ingredientIds.includes(ingredient.id)).map((ingredient) => (
+                  <option key={ingredient.id} value={ingredient.id}>{ingredient.name} ({INGREDIENT_TYPE_LABEL[ingredient.type]})</option>
+                ))}
+              </select>
+            ) : <p className={styles.muted}>Create characters, locations and more in the Ingredients tab.</p>}
+          </div>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>Start frame</span>
+            <select className={styles.select} value={selected.startFrameIngredientId ?? ''}
+              onChange={(event) => edit((latest) => setStartFrame(latest, selected.id, event.target.value || null))}>
+              <option value="">Text only (no start image)</option>
+              {sceneIngredients(project, selected).filter((ingredient) => mainImage(ingredient)).map((ingredient) => (
+                <option key={ingredient.id} value={ingredient.id}>Main image of {ingredient.name}</option>
+              ))}
+            </select>
+          </label>
 
           <div className={styles.versions}>
             <span className={styles.fieldLabel}>Versions ({versions.length})</span>

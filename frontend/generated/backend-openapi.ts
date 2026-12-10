@@ -3465,7 +3465,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame";
         };
         /** EditorBridgePollRequest */
         EditorBridgePollRequest: {
@@ -3505,7 +3505,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame";
         };
         /** EditorCommandResponse */
         EditorCommandResponse: {

@@ -17,6 +17,7 @@ import {
   markGenerationFailed,
   markGenerationStarted,
   scenePrompt,
+  sceneStartImage,
   snapDuration,
 } from './storyboard-model'
 
@@ -56,8 +57,9 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
   const scene = findScene(project, sceneId)
   if (scene.pendingGenerationId) throw new StoryboardError(`Scene '${scene.title}' is already generating.`)
   const settings = project.storyboard
+  const startImage = sceneStartImage(project, scene)
   const params: Params = {
-    prompt: scenePrompt(scene),
+    prompt: scenePrompt(scene, project.ingredients),
     model: await activeVideoModel(),
     duration: snapDuration(scene.duration) as Params['duration'],
     resolution: RESOLUTIONS.includes(settings.resolution as Params['resolution']) ? settings.resolution as Params['resolution'] : '540p',
@@ -68,7 +70,20 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
     passShape: 'auto',
     promptProvenance: 'typed',
   }
-  const created = await ApiClient.createTextToVideo({ contract_version: 1, params })
+  let created
+  if (startImage) {
+    // Image-to-video from the start-frame ingredient's main image. The frame keeps the storyboard's
+    // aspect ratio; the image is cropped to it.
+    const imported = await ApiClient.ingestAsset({ path: startImage.path })
+    if (!imported.ok) throw new StoryboardError(`Could not use the start image: ${imported.error.message}`)
+    created = await ApiClient.createImageToVideo({
+      contract_version: 1,
+      params,
+      inputs: { startFrame: { assetId: imported.data.id } },
+    })
+  } else {
+    created = await ApiClient.createTextToVideo({ contract_version: 1, params })
+  }
   if (!created.ok) throw new StoryboardError(created.error.message)
   const latest = readProject(projectId) ?? project
   projects.setProject(projectId, markGenerationStarted(latest, sceneId, created.data.id))

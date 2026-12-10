@@ -269,6 +269,12 @@ EditorOp = Literal[
     "set_scene_version",
     "generate_scene",
     "storyboard_to_timeline",
+    "add_ingredient",
+    "update_ingredient",
+    "add_ingredient_images",
+    "link_ingredient",
+    "unlink_ingredient",
+    "set_scene_start_frame",
 ]
 
 
