@@ -28,6 +28,7 @@ import {
   applyPendingClipTakeUpdate,
 } from './editor/editor-actions'
 import { getEditorModel, updatedProject } from './editor/editor-project-bridging'
+import { registerOpenEditor } from './editor/editor-bridge-registry'
 import {
   selectActiveFocusArea,
   selectActiveTimelineInPoint,
@@ -104,6 +105,9 @@ export function VideoEditor(props: VideoEditorProps) {
 
   const editorStore = editorStoreRef.current
   if (!editorStore) throw new Error('Editor store failed to initialize')
+
+  // OSM: lets the MCP editor bridge edit this project live.
+  useEffect(() => registerOpenEditor(currentProject.id, editorStore), [currentProject.id, editorStore])
 
   return (
     <EditorStoreProvider store={editorStore}>

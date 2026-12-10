@@ -480,6 +480,20 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     getGpuDevices: makeEndpointClient(fetchImpl, '/api/gpu-devices', 'get'),
 
+    // OSM: the MCP video editor bridge (views/editor/editor-bridge-runner.tsx).
+    editorBridgePoll: makeEndpointClient(fetchImpl, '/api/editor-bridge/poll', 'post'),
+
+    editorBridgeResult(
+      commandId: string,
+      body: JsonBodyFor<'/api/editor-bridge/results/{command_id}', 'post'>,
+    ): Promise<EndpointResult<'/api/editor-bridge/results/{command_id}', 'post'>> {
+      return makeEndpointClient(fetchImpl, '/api/editor-bridge/results/{command_id}', 'post')(
+        body,
+        undefined,
+        `/api/editor-bridge/results/${encodeURIComponent(commandId)}`,
+      )
+    },
+
     listGgufModels: makeEndpointClient(fetchImpl, '/api/gguf-models', 'get'),
 
     importGgufModel: makeEndpointClient(fetchImpl, '/api/gguf-models/import', 'post'),

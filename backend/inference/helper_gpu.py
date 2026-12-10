@@ -68,8 +68,28 @@ def choose_helper_index(main_index: int, cards: Sequence[CardMemory], override: 
     return max(candidates, key=lambda c: (c.total_bytes, -c.index)).index
 
 
+# Settings > GPU "Use the second GPU". The pipelines handler sets it from the setting before it
+# builds a video pipeline, and the settings route when the setting changes.
+_enabled = True
+
+
+def set_enabled(value: bool) -> None:
+    global _enabled
+    _enabled = value
+
+
+def is_enabled() -> bool:
+    return _enabled
+
+
 def helper_device_for(main: torch.device) -> torch.device | None:
-    """The helper card for a pipeline whose transformer runs on ``main``, or None."""
+    """The helper card for a pipeline whose transformer runs on ``main``, or None (switched off, or
+    no second big card)."""
+    return available_helper_for(main) if _enabled else None
+
+
+def available_helper_for(main: torch.device) -> torch.device | None:
+    """The card the split would use for ``main``, whether or not the split is switched on."""
     if main.type != "cuda" or not torch.cuda.is_available():
         return None
     try:
@@ -110,7 +130,8 @@ def install(pipeline: Any, model_paths: Any, helper: torch.device, *, encode_tex
     """Rebuild ``pipeline``'s prompt encoder and decoders on ``helper``.
 
     ``pipeline`` is a ``DistilledPipeline``. ``encode_text`` is False when prompts are encoded
-    through the API (no local Gemma), in which case only the decoders move.
+    through the API (no local Gemma), in which case only the decoders move. Either way the main card
+    holds only the transformer, so it is kept loaded between generations.
     """
     from ltx_core.allocator_trim_strategy import AllocatorTrimStrategy
     from ltx_pipelines.utils.blocks import AudioDecoder, PromptEncoder, VideoDecoder
@@ -210,10 +231,12 @@ def install(pipeline: Any, model_paths: Any, helper: torch.device, *, encode_tex
     pipeline.audio_decoder = HelperAudioDecoder(model_paths.audio_vae(), dtype, helper)
     if encode_text:
         pipeline.prompt_encoder = HelperPromptEncoder()
-        # Nothing but the transformer builds on the main card now; keep it across generations.
-        from inference.patches import diffusion_stage_cache
+    # Nothing but the transformer builds on the main card now: the decoders are on the helper, and the
+    # prompt is encoded either there or by the LTX API (then no local encoder is built at all). Keep the
+    # transformer across generations. Switching between API and local encoding builds a new pipeline.
+    from inference.patches import diffusion_stage_cache
 
-        diffusion_stage_cache.keep_between_generations(pipeline.stage)
+    diffusion_stage_cache.keep_between_generations(pipeline.stage)
     logger.info(
         "[helper-gpu] %s on %s; transformer stays on %s",
         "text encoder and decoders" if encode_text else "decoders",

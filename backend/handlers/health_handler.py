@@ -95,6 +95,8 @@ class HealthHandler(StateHandlerBase):
             devices=[GpuDevice(**device) for device in self._gpu.get_gpu_devices()],
             loaded_model=self._loaded_model_label(),
             helper_loaded=self._helper_label(),
+            helper_available=self._gpu.get_helper_gpu_available(),
+            helper_enabled=self.state.app_settings.use_helper_gpu,
         )
 
     def _helper_label(self) -> str | None:

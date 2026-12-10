@@ -121,6 +121,13 @@ class GpuInfoImpl:
 
         return {"name": "Unknown", "vram": 0, "vramUsed": 0}
 
+    def get_helper_gpu_available(self) -> bool:
+        if not torch.cuda.is_available():
+            return False
+        from inference.helper_gpu import available_helper_for  # noqa: PLC0415
+
+        return available_helper_for(torch.device("cuda", 0)) is not None
+
     def _get_helper_device_uuid(self) -> str | None:
         """UUID of the two-GPU split's helper card, or None when it runs on one card."""
         from inference.helper_gpu import helper_device_for  # noqa: PLC0415

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 
+import { useAppSettings } from "@/contexts/AppSettingsContext";
+
 import { Badge } from "@/ds/Badge/Badge";
 import { ApiClient, type ApiSuccessOf } from "../../lib/api-client";
-import { SettingsProgressBar, SettingsSubsection } from "./SettingsContent";
+import { SettingToggle } from "./SettingToggle";
+import { SettingsHint, SettingsProgressBar, SettingsSubsection } from "./SettingsContent";
 import contentStyles from "./SettingsContent.module.scss";
 import styles from "./GpuMonitorSection.module.scss";
 
@@ -22,6 +25,7 @@ function roleLabel(role: GpuDevices["devices"][number]["app_role"], usedByApp: b
 
 /** Live list of every NVIDIA card, marking the one OSM Desktop runs on. Polls only while shown. */
 export function GpuMonitorSection({ active }: { active: boolean }) {
+  const { settings, updateSettings } = useAppSettings();
   const [data, setData] = useState<GpuDevices | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +57,20 @@ export function GpuMonitorSection({ active }: { active: boolean }) {
       descriptionClassName={contentStyles.apiKeysDescriptionLine}
       descriptionSize="sm"
     >
+      {data?.helper_available || !settings.useHelperGpu ? (
+        <div className={styles.split}>
+          <SettingToggle
+            rowLayout="preference"
+            title="Use the second GPU"
+            description="Runs the text encoder and decoders on a second big card so the video model stays loaded on the first one (much faster repeat generations). Turn it off to run everything on one card and leave the other free for other programs. Applies right away when nothing is generating, otherwise at the next generation."
+            enabled={settings.useHelperGpu}
+            onToggle={() => updateSettings({ useHelperGpu: !settings.useHelperGpu })}
+          />
+          {!data?.helper_available && !settings.useHelperGpu ? (
+            <SettingsHint>No second card with at least 20 GB is visible to OSM Desktop.</SettingsHint>
+          ) : null}
+        </div>
+      ) : null}
       {error && !data ? <p className={styles.empty}>Couldn't read GPU status: {error}</p> : null}
       {data && data.devices.length === 0 ? (
         <p className={styles.empty}>No NVIDIA GPUs found.</p>

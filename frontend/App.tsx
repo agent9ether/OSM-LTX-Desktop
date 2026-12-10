@@ -24,6 +24,7 @@ import { ThemeProvider } from '@/ds/styles/themes/useTheme'
 import { OptionalBootGate, wrapApp } from '@optional/app-wrap'
 import { router } from './router'
 import styles from './App.module.scss'
+import { EditorBridgeRunner } from './views/editor/editor-bridge-runner'
 
 function PostSplashFade({ active, children }: { active: boolean; children: ReactNode }) {
   // The fade starts when the splash is gone, not on mount: the app boots
@@ -423,6 +424,7 @@ function App() {
   return (
     <ThemeProvider defaultPreference="system" className={styles.themeRoot}>
       <ProjectProvider>
+        <EditorBridgeRunner />
         <KeyboardShortcutsProvider>
           <AppSettingsProvider>
             <AppContent />

@@ -151,6 +151,9 @@ class AppSettings(SettingsBaseModel):
     # OSM: absolute path of a packed GGUF LTX 2.5 transformer (``*.osm.safetensors``) used instead of
     # the bf16 checkpoint. Empty = the bf16 checkpoint.
     ltx_transformer_path: str = ""
+    # OSM: Settings > GPU. Put the text encoder and decoders on a second big card (inference.helper_gpu).
+    # Off runs everything on one card and leaves the other free for other programs.
+    use_helper_gpu: bool = True
     # None = platform default (Mac on, CUDA/Linux off). An explicit bool is a user override.
     use_conv_vae: bool | None = None
     nag_scale: float = DEFAULT_NAG_SCALE
@@ -271,6 +274,7 @@ class SettingsResponse(SettingsBaseModel):
     models_dir: str = ""
     active_ltx_model_id: LTXLocalModelId | None = None
     ltx_transformer_path: str = ""
+    use_helper_gpu: bool = True
     use_conv_vae: bool = False
     nag_scale: float = DEFAULT_NAG_SCALE
     show_nag_strength_controls: bool = False

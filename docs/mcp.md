@@ -52,3 +52,29 @@ Jobs show up in the app's own queue like any other.
 `wait_for_generation` returns after at most 50 seconds, under Codex's default 60-second
 tool timeout; the agent calls it again until `finished` is true. With a longer client
 timeout, set `OSM_MCP_MAX_WAIT_SECONDS` in the server's env.
+
+## Video editor tools
+
+| Tool | What it does |
+|---|---|
+| `list_projects` | Editor projects, and whether each is open in the editor |
+| `get_project` | Timelines (tracks by index; each clip's id, track, start, duration, end, source_in) and media assets |
+| `create_project` | A new empty project with one timeline |
+| `add_media` | Copies files, or a finished generation's outputs, into a project as assets |
+| `place_clip` | Puts an asset on a track at a time, or after the track's last clip |
+| `move_clip` | Moves a clip in time and/or to another track |
+| `trim_clip` | Sets which part of the source a clip shows (`source_in`, `duration`) |
+| `split_clip` | Cuts a clip in two at a timeline time |
+| `delete_clips` | Removes clips from the timeline |
+| `undo` | Undoes the last edit in a project open in the editor |
+
+Times are in seconds. A video's linked audio clip moves, trims, splits and is deleted with it.
+
+Editor projects live in the app window, not in the backend, so these tools need the OSM
+Desktop window open; otherwise they fail with `EDITOR_NOT_CONNECTED`. The backend hands each
+call to the window (`/api/editor-bridge/poll`), which runs it with the editor's own functions:
+
+- a project open in the editor changes on screen, and each tool call is one Undo step there;
+- any other project is changed and saved directly (undo is not available for it).
+
+Deleting projects is deliberately not a tool.

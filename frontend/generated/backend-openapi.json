@@ -520,6 +520,17 @@
             ],
             "title": "Useconvvae"
           },
+          "useHelperGpu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usehelpergpu"
+          },
           "useLocalTextEncoder": {
             "anyOf": [
               {
@@ -4078,6 +4089,168 @@
         "title": "EditPreflightSource",
         "type": "object"
       },
+      "EditorBridgeCommand": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Args",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "op": {
+            "enum": [
+              "list_projects",
+              "get_project",
+              "create_project",
+              "add_media",
+              "place_clip",
+              "move_clip",
+              "trim_clip",
+              "split_clip",
+              "delete_clips",
+              "undo"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "op",
+          "args"
+        ],
+        "title": "EditorBridgeCommand",
+        "type": "object"
+      },
+      "EditorBridgePollRequest": {
+        "properties": {
+          "wait_seconds": {
+            "default": 25.0,
+            "maximum": 55.0,
+            "minimum": 0.0,
+            "title": "Wait Seconds",
+            "type": "number"
+          }
+        },
+        "title": "EditorBridgePollRequest",
+        "type": "object"
+      },
+      "EditorBridgePollResponse": {
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditorBridgeCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "EditorBridgePollResponse",
+        "type": "object"
+      },
+      "EditorBridgeResultRequest": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "result": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Result",
+            "type": "object"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "EditorBridgeResultRequest",
+        "type": "object"
+      },
+      "EditorBridgeStatusResponse": {
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected"
+        ],
+        "title": "EditorBridgeStatusResponse",
+        "type": "object"
+      },
+      "EditorCommandRequest": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Args",
+            "type": "object"
+          },
+          "op": {
+            "enum": [
+              "list_projects",
+              "get_project",
+              "create_project",
+              "add_media",
+              "place_clip",
+              "move_clip",
+              "trim_clip",
+              "split_clip",
+              "delete_clips",
+              "undo"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "EditorCommandRequest",
+        "type": "object"
+      },
+      "EditorCommandResponse": {
+        "properties": {
+          "result": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Result",
+            "type": "object"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "EditorCommandResponse",
+        "type": "object"
+      },
       "EnhancePromptRequest": {
         "description": "Regular-LoRA, IC-LoRA, and built-in conditioning-type selection are mutually exclusive UI\nsurfaces — a request never carries more than one of loraCatalogIds/customLoraIds/icLoraId/conditioningType.",
         "properties": {
@@ -6219,6 +6392,16 @@
             },
             "title": "Devices",
             "type": "array"
+          },
+          "helper_available": {
+            "default": false,
+            "title": "Helper Available",
+            "type": "boolean"
+          },
+          "helper_enabled": {
+            "default": true,
+            "title": "Helper Enabled",
+            "type": "boolean"
           },
           "helper_loaded": {
             "anyOf": [
@@ -13091,6 +13274,11 @@
             "title": "Useconvvae",
             "type": "boolean"
           },
+          "useHelperGpu": {
+            "default": true,
+            "title": "Usehelpergpu",
+            "type": "boolean"
+          },
           "useLocalTextEncoder": {
             "default": false,
             "title": "Uselocaltextencoder",
@@ -16094,6 +16282,213 @@
         "summary": "Route Restore Custom Lora Weights",
         "tags": [
           "custom-loras"
+        ]
+      }
+    },
+    "/api/editor-bridge/poll": {
+      "post": {
+        "description": "The app window's long poll for the next editor command.",
+        "operationId": "route_editor_bridge_poll_api_editor_bridge_poll_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorBridgePollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorBridgePollResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Editor Bridge Poll",
+        "tags": [
+          "editor-bridge"
+        ]
+      }
+    },
+    "/api/editor-bridge/results/{command_id}": {
+      "post": {
+        "operationId": "route_editor_bridge_result_api_editor_bridge_results__command_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "title": "Command Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorBridgeResultRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Editor Bridge Result",
+        "tags": [
+          "editor-bridge"
+        ]
+      }
+    },
+    "/api/editor/command": {
+      "post": {
+        "description": "Run one editor command in the app window and return its result.",
+        "operationId": "route_editor_command_api_editor_command_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCommandResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Editor Command",
+        "tags": [
+          "editor-bridge"
+        ]
+      }
+    },
+    "/api/editor/status": {
+      "get": {
+        "operationId": "route_editor_status_api_editor_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorBridgeStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Editor Status",
+        "tags": [
+          "editor-bridge"
         ]
       }
     },

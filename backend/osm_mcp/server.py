@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Literal, TypeVar
 
@@ -12,9 +12,10 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from osm_mcp import tools
+from osm_mcp import editor, tools
 from osm_mcp.backend import OsmBackend, OsmError, connect
 from osm_mcp.connection import default_data_dir
+from osm_mcp.tools import JsonDict
 
 T = TypeVar("T")
 
@@ -48,7 +49,11 @@ def build_server(data_dir: Path | None = None) -> FastMCP:
             "Controls OSM Desktop, a local AI video and image generator, on this computer. "
             "Generation is queued: generate_video / generate_image return a job id at once. "
             "Then call wait_for_generation (repeat it while finished is false) and read the "
-            "output file paths from its result. Jobs also appear in the app's own queue."
+            "output file paths from its result. Jobs also appear in the app's own queue. "
+            "The video editor tools (list_projects, get_project, add_media, place_clip, move_clip, "
+            "trim_clip, split_clip, delete_clips, undo) need the OSM Desktop window open. Times are "
+            "in seconds. Read get_project for clip and asset ids before editing; an edit to a project "
+            "open in the editor shows at once and is one Undo step there."
         ),
     )
 
@@ -149,7 +154,148 @@ def build_server(data_dir: Path | None = None) -> FastMCP:
         """Cancel a queued or running job."""
         return await run(lambda backend: tools.cancel_generation(backend, generation_id))
 
+    _register_editor_tools(mcp, run)
     return mcp
+
+
+ProjectId = Annotated[str, Field(description="A project id from list_projects.")]
+ClipId = Annotated[str, Field(description="A clip id from get_project.")]
+TimelineId = Annotated[
+    str | None, Field(description="Timeline to edit. Omit for the project's active timeline.")
+]
+Seconds = Annotated[float, Field(ge=0)]
+
+
+def _register_editor_tools(mcp: FastMCP, run: Callable[[Callable[[OsmBackend], JsonDict]], Awaitable[JsonDict]]) -> None:
+    """Video editor tools. The app window runs them, so OSM Desktop must be open."""
+
+    @mcp.tool()
+    async def list_projects() -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Video editor projects: id, name, timeline and asset counts, and whether each is open in the editor."""
+        return await run(lambda backend: editor.command(backend, "list_projects"))
+
+    @mcp.tool()
+    async def get_project(project_id: ProjectId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """A project's timelines (tracks by index, and every clip's id, track, start, duration, end and
+        source_in in seconds) and its media assets. Read this before editing to get clip and asset ids."""
+        return await run(lambda backend: editor.command(backend, "get_project", project_id=project_id))
+
+    @mcp.tool()
+    async def create_project(name: str) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Create an empty video editor project with one timeline. Returns its project_id."""
+        return await run(lambda backend: editor.command(backend, "create_project", name=name))
+
+    @mcp.tool()
+    async def add_media(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        paths: Annotated[
+            list[str] | None, Field(description="Absolute paths of video, image or audio files.")
+        ] = None,
+        generation_id: Annotated[
+            str | None, Field(description="A succeeded generation; its output files are added.")
+        ] = None,
+        name: Annotated[str | None, Field(description="Label for the assets. Defaults to the prompt or file name.")] = None,
+    ) -> dict[str, object]:
+        """Copy media into a project as assets (not yet on a timeline). Returns the new asset ids; put
+        them on a timeline with place_clip."""
+        return await run(
+            lambda backend: editor.add_media(
+                backend, project_id, paths=paths, generation_id=generation_id, name=name
+            )
+        )
+
+    @mcp.tool()
+    async def place_clip(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        asset_id: Annotated[str, Field(description="An asset id from add_media or get_project.")],
+        track_index: Annotated[
+            int | None, Field(ge=0, description="Omit for the first video track (first audio track for audio).")
+        ] = None,
+        start_time: Annotated[
+            Seconds | None, Field(description="Seconds. Omit to append after the track's last clip.")
+        ] = None,
+        timeline_id: TimelineId = None,
+    ) -> dict[str, object]:
+        """Put an asset on the timeline. A video with sound also gets a linked audio clip. Clips it lands on
+        are cut, as when dropping in the editor."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "place_clip", project_id=project_id, asset_id=asset_id,
+                track_index=track_index, start_time=start_time, timeline_id=timeline_id,
+            )
+        )
+
+    @mcp.tool()
+    async def move_clip(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        clip_id: ClipId,
+        start_time: Annotated[Seconds | None, Field(description="New start in seconds. Omit to keep it.")] = None,
+        track_index: Annotated[int | None, Field(ge=0, description="New track. Omit to keep it.")] = None,
+        timeline_id: TimelineId = None,
+    ) -> dict[str, object]:
+        """Move a clip in time and/or to another track. Its linked clips move in time with it."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "move_clip", project_id=project_id, clip_id=clip_id,
+                start_time=start_time, track_index=track_index, timeline_id=timeline_id,
+            )
+        )
+
+    @mcp.tool()
+    async def trim_clip(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        clip_id: ClipId,
+        source_in: Annotated[
+            Seconds | None, Field(description="Seconds into the source media where the clip begins.")
+        ] = None,
+        duration: Annotated[float | None, Field(gt=0, description="Clip length on the timeline, seconds.")] = None,
+        timeline_id: TimelineId = None,
+    ) -> dict[str, object]:
+        """Choose which part of the source a clip shows. Its start on the timeline stays put; linked
+        clips follow. A clip cannot run past the end of its media."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "trim_clip", project_id=project_id, clip_id=clip_id,
+                source_in=source_in, duration=duration, timeline_id=timeline_id,
+            )
+        )
+
+    @mcp.tool()
+    async def split_clip(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        clip_id: ClipId,
+        time: Annotated[float, Field(description="Timeline time in seconds, inside the clip.")],
+        timeline_id: TimelineId = None,
+    ) -> dict[str, object]:
+        """Cut a clip (and its linked clips) in two at a timeline time. Returns the new clip ids."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "split_clip", project_id=project_id, clip_id=clip_id, time=time, timeline_id=timeline_id
+            )
+        )
+
+    @mcp.tool()
+    async def delete_clips(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        clip_ids: Annotated[list[str], Field(min_length=1)],
+        keep_linked: Annotated[
+            bool, Field(description="Keep the linked audio/video clips of the deleted clips.")
+        ] = False,
+        timeline_id: TimelineId = None,
+    ) -> dict[str, object]:
+        """Remove clips from the timeline (the media stays in the project)."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "delete_clips", project_id=project_id, clip_ids=clip_ids,
+                keep_linked=keep_linked, timeline_id=timeline_id,
+            )
+        )
+
+    @mcp.tool()
+    async def undo(project_id: ProjectId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+        """Undo the last edit in a project that is open in the editor (each editor tool call is one step)."""
+        return await run(lambda backend: editor.command(backend, "undo", project_id=project_id))
+
 
 
 def main() -> None:

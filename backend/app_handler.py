@@ -37,6 +37,7 @@ from handlers import (
 )
 from handlers.calibration_handler import CalibrationHandler
 from handlers.gguf_models_handler import GgufModelsHandler
+from handlers.editor_bridge_handler import EditorBridgeHandler
 from handlers.dashboard_handler import DashboardHandler
 from handlers.queued_generation_handler import QueuedGenerationHandler
 from handlers.queued_image_handler import QueuedImageHandler
@@ -318,6 +319,7 @@ class AppHandler:
             gpu_info=gpu_info,
         )
 
+        self.editor_bridge = EditorBridgeHandler()
         self.gguf_models = GgufModelsHandler(
             state=self.state,
             lock=self._lock,

@@ -1,0 +1,63 @@
+"""The video editor tools: each one is a command the app window runs (handlers/editor_bridge_handler.py).
+
+The window must be open: editor projects live there, not in the backend.
+"""
+
+from __future__ import annotations
+
+from typing import cast
+
+from osm_mcp.backend import OsmBackend, OsmError
+from osm_mcp.tools import JsonDict, get_generation
+
+EDITOR_COMMAND_PATH = "/api/editor/command"
+
+
+def command(backend: OsmBackend, op: str, **args: object) -> JsonDict:
+    """Run one editor command. ``None`` arguments are left out (the editor's default applies)."""
+    body: dict[str, object] = {"op": op, "args": {key: value for key, value in args.items() if value is not None}}
+    response = backend.post(EDITOR_COMMAND_PATH, body)
+    if not isinstance(response, dict):
+        raise OsmError("OSM Desktop sent an unexpected editor response.")
+    result = cast(JsonDict, response).get("result")
+    if not isinstance(result, dict):
+        raise OsmError("OSM Desktop sent an unexpected editor response.")
+    return cast(JsonDict, result)
+
+
+def generation_output_paths(backend: OsmBackend, generation_id: str) -> list[str]:
+    """The output files of a finished generation, for add_media."""
+    generation = get_generation(backend, generation_id)
+    if generation.get("status") != "succeeded":
+        raise OsmError(
+            f"Generation {generation_id!r} is {generation.get('status')}, not succeeded. "
+            "Wait for it with wait_for_generation first."
+        )
+    outputs = generation.get("outputs")
+    paths = [
+        str(cast(JsonDict, output)["path"])
+        for output in (cast(list[object], outputs) if isinstance(outputs, list) else [])
+        if isinstance(output, dict) and cast(JsonDict, output).get("path")
+    ]
+    if not paths:
+        raise OsmError(f"Generation {generation_id!r} has no output files.")
+    return paths
+
+
+def add_media(
+    backend: OsmBackend,
+    project_id: str,
+    *,
+    paths: list[str] | None,
+    generation_id: str | None,
+    name: str | None,
+) -> JsonDict:
+    files = list(paths or [])
+    if generation_id:
+        files.extend(generation_output_paths(backend, generation_id))
+        if name is None:
+            prompt = get_generation(backend, generation_id).get("prompt")
+            name = prompt if isinstance(prompt, str) and prompt else None
+    if not files:
+        raise OsmError("Give paths, a generation_id, or both.")
+    return command(backend, "add_media", project_id=project_id, paths=files, name=name)

@@ -48,6 +48,8 @@ export interface AppSettings {
   // They live behind useGenerationSeed (GET/POST /api/generation-seed).
   modelsDir: string
   useConvVae: boolean
+  // OSM: Settings > GPU "Use the second GPU" (two-GPU split).
+  useHelperGpu: boolean
   nagScale: number
   /** Show the per-run NAG strength row under the negative prompt (Desktop and paired devices). */
   showNagStrengthControls: boolean
@@ -81,6 +83,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   advancedControls: false,
   modelsDir: '',
   useConvVae: false,
+  useHelperGpu: true,
   nagScale: 11,
   showNagStrengthControls: false,
   remoteExposure: 'off',
@@ -168,6 +171,7 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     advancedControls: data.advancedControls ?? DEFAULT_APP_SETTINGS.advancedControls,
     modelsDir: data.modelsDir ?? DEFAULT_APP_SETTINGS.modelsDir,
     useConvVae: data.useConvVae ?? DEFAULT_APP_SETTINGS.useConvVae,
+    useHelperGpu: data.useHelperGpu ?? DEFAULT_APP_SETTINGS.useHelperGpu,
     nagScale: data.nagScale ?? DEFAULT_APP_SETTINGS.nagScale,
     showNagStrengthControls:
       data.showNagStrengthControls ?? DEFAULT_APP_SETTINGS.showNagStrengthControls,

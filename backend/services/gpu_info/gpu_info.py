@@ -40,6 +40,10 @@ class GpuInfo(Protocol):
         """
         ...
 
+    def get_helper_gpu_available(self) -> bool:
+        """OSM: there is a second card big enough for the two-GPU split (on or off)."""
+        ...
+
     def get_cuda_available(self) -> bool:
         ...
 

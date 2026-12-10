@@ -23,6 +23,7 @@ from _routes.ic_lora import router as ic_lora_router
 from _routes.lora_catalog import router as lora_catalog_router
 from _routes.custom_lora import router as custom_lora_router
 from _routes.gguf_models import router as gguf_models_router
+from _routes.editor_bridge import router as editor_bridge_router
 from _routes.image_gen import router as image_gen_router
 from _routes.image_gen import status_router as image_status_router
 from _routes.prompt_enhancement import router as prompt_enhancement_router
@@ -179,6 +180,7 @@ def create_app(
     app.include_router(lora_catalog_router)
     app.include_router(custom_lora_router)
     app.include_router(gguf_models_router)
+    app.include_router(editor_bridge_router)
     app.include_router(prompt_enhancement_router)
     app.include_router(runtime_policy_router)
     app.include_router(feature_flags_router)

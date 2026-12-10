@@ -33,6 +33,7 @@ from handlers.video_resolution import (
     resolve_requested_home_edit_size,
 )
 from inference.ic_lora_tiling import IcLoraTiling
+from inference import helper_gpu
 from inference.patches import diffusion_stage_cache
 from inference.types import DEFAULT_EDIT_CONTEXT_MODE
 from runtime_config.model_download_specs import (
@@ -172,6 +173,8 @@ class PipelinesHandler(StateHandlerBase):
         high_res_enabled: Callable[[], bool] | None = None,
     ) -> None:
         super().__init__(state, lock, config, gpu_info=gpu_info)
+        # The GPU tab shows the split as the setting has it before any pipeline is built.
+        helper_gpu.set_enabled(state.app_settings.use_helper_gpu)
         self._high_res_enabled = high_res_enabled or (lambda: False)
         self._text_handler = text_handler
         self._gpu_cleaner = gpu_cleaner
@@ -298,6 +301,8 @@ class PipelinesHandler(StateHandlerBase):
         model_id = self._require_downloaded_ltx_model_id(ltx_model_id)
         gemma_root = self._text_handler.resolve_gemma_root(model_id=model_id)
         paths = self._resolve_ltx_paths(model_id, gemma_root)
+        use_helper_gpu = self.state.app_settings.use_helper_gpu
+        helper_gpu.set_enabled(use_helper_gpu)
 
         pipeline = self._fast_video_pipeline_class.create(
             paths.checkpoint_path,
@@ -321,8 +326,19 @@ class PipelinesHandler(StateHandlerBase):
             loras=tuple(loras) if loras else (),
             gemma_root=gemma_root,
             video_vae_path=paths.video_vae_path,
+            helper_gpu=use_helper_gpu,
         )
         return self._compile_if_enabled(state)
+
+    def apply_helper_gpu_setting(self) -> None:
+        """Settings > GPU "Use the second GPU" changed. Unload the video model now so its cards are
+        freed and the next generation builds it the new way. During a generation the model stays; the
+        pipeline reuse check (``VideoPipelineState.helper_gpu``) rebuilds it at the next one."""
+        helper_gpu.set_enabled(self.state.app_settings.use_helper_gpu)
+        try:
+            self.unload_gpu_pipeline()
+        except RuntimeError:
+            logger.info("Second GPU setting changed during a generation; it applies to the next one")
 
     def unload_gpu_pipeline(self) -> None:
         with self._lock:
@@ -500,6 +516,7 @@ class PipelinesHandler(StateHandlerBase):
                 and s.loras == requested_loras
                 and s.gemma_root == requested_gemma_root
                 and s.video_vae_path == requested_video_vae_path
+                and s.helper_gpu == self.state.app_settings.use_helper_gpu
             ),
         )
 

@@ -21,6 +21,7 @@ class FakeGpuInfo:
         self.total_ram_bytes: int | None = None
         self.gpu_info: GpuTelemetryPayload = {"name": "Unknown", "vram": 0, "vramUsed": 0}
         self.gpu_devices: list[GpuDevicePayload] = []
+        self.helper_gpu_available = False
         self.free_vram_bytes: int | None = None
         self.live_allocated_bytes: int | None = None
         self.reserved_bytes: int | None = None
@@ -40,6 +41,9 @@ class FakeGpuInfo:
 
     def get_gpu_devices(self) -> list[GpuDevicePayload]:
         return self.gpu_devices
+
+    def get_helper_gpu_available(self) -> bool:
+        return self.helper_gpu_available
 
     def get_cuda_available(self) -> bool:
         return self.cuda_available

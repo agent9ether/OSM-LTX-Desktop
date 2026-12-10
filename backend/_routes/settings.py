@@ -47,6 +47,9 @@ def route_post_settings(
     if "use_conv_vae" in changed_roots or "ltx_transformer_path" in changed_roots:
         handler.pipelines.unload_gpu_pipeline()
 
+    if "use_helper_gpu" in changed_roots:
+        handler.pipelines.apply_helper_gpu_setting()
+
     if "models_dir" in changed_roots:
         handler.generation_queue.set_checkpoint_drive_type(
             handler.settings.refresh_checkpoint_drive_type()

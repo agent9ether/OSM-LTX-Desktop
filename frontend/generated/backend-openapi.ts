@@ -539,6 +539,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/editor-bridge/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Editor Bridge Poll
+         * @description The app window's long poll for the next editor command.
+         */
+        post: operations["route_editor_bridge_poll_api_editor_bridge_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/editor-bridge/results/{command_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Editor Bridge Result */
+        post: operations["route_editor_bridge_result_api_editor_bridge_results__command_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/editor/command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Editor Command
+         * @description Run one editor command in the app window and return its result.
+         */
+        post: operations["route_editor_command_api_editor_command_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/editor/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Editor Status */
+        get: operations["route_editor_status_api_editor_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/enhance-prompt": {
         parameters: {
             query?: never;
@@ -2111,6 +2185,8 @@ export interface components {
             skipBudgetRiskConfirm?: boolean | null;
             /** Useconvvae */
             useConvVae?: boolean | null;
+            /** Usehelpergpu */
+            useHelperGpu?: boolean | null;
             /** Uselocaltextencoder */
             useLocalTextEncoder?: boolean | null;
             /** Usetorchcompile */
@@ -3377,6 +3453,67 @@ export interface components {
             /** Width */
             width: number;
         };
+        /** EditorBridgeCommand */
+        EditorBridgeCommand: {
+            /** Args */
+            args: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Id */
+            id: string;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo";
+        };
+        /** EditorBridgePollRequest */
+        EditorBridgePollRequest: {
+            /**
+             * Wait Seconds
+             * @default 25
+             */
+            wait_seconds: number;
+        };
+        /** EditorBridgePollResponse */
+        EditorBridgePollResponse: {
+            command: components["schemas"]["EditorBridgeCommand"] | null;
+        };
+        /** EditorBridgeResultRequest */
+        EditorBridgeResultRequest: {
+            /** Error */
+            error?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Result */
+            result?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /** EditorBridgeStatusResponse */
+        EditorBridgeStatusResponse: {
+            /** Connected */
+            connected: boolean;
+        };
+        /** EditorCommandRequest */
+        EditorCommandRequest: {
+            /** Args */
+            args?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo";
+        };
+        /** EditorCommandResponse */
+        EditorCommandResponse: {
+            /** Result */
+            result: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
         /**
          * EnhancePromptRequest
          * @description Regular-LoRA, IC-LoRA, and built-in conditioning-type selection are mutually exclusive UI
@@ -4126,6 +4263,16 @@ export interface components {
         GpuDevicesResponse: {
             /** Devices */
             devices: components["schemas"]["GpuDevice"][];
+            /**
+             * Helper Available
+             * @default false
+             */
+            helper_available: boolean;
+            /**
+             * Helper Enabled
+             * @default true
+             */
+            helper_enabled: boolean;
             /** Helper Loaded */
             helper_loaded?: string | null;
             /** Loaded Model */
@@ -6477,6 +6624,11 @@ export interface components {
              */
             useConvVae: boolean;
             /**
+             * Usehelpergpu
+             * @default true
+             */
+            useHelperGpu: boolean;
+            /**
              * Uselocaltextencoder
              * @default false
              */
@@ -8396,6 +8548,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_editor_bridge_poll_api_editor_bridge_poll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditorBridgePollRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorBridgePollResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_editor_bridge_result_api_editor_bridge_results__command_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditorBridgeResultRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_editor_command_api_editor_command_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditorCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorCommandResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_editor_status_api_editor_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorBridgeStatusResponse"];
                 };
             };
             /** @description Client Error */

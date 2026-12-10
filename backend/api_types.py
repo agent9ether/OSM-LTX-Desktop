@@ -204,6 +204,10 @@ class GpuDevicesResponse(BaseModel):
     loaded_model: str | None
     # What the two-GPU split keeps on the helper card; None when the app runs on one card.
     helper_loaded: str | None = None
+    # A second big card exists, so Settings > GPU can offer the split.
+    helper_available: bool = False
+    # The "Use the second GPU" setting.
+    helper_enabled: bool = True
 
 
 GgufModelKind = Literal["transformer", "text_encoder"]
@@ -245,6 +249,55 @@ class GgufImportRequest(BaseModel):
 class GgufUseTransformerRequest(BaseModel):
     # A listed transformer's file name, or None for the default (bf16 if present, else the first GGUF).
     file_name: str | None
+
+
+# OSM: video editor commands the app window runs for the MCP server (handlers/editor_bridge_handler.py).
+EditorOp = Literal[
+    "list_projects",
+    "get_project",
+    "create_project",
+    "add_media",
+    "place_clip",
+    "move_clip",
+    "trim_clip",
+    "split_clip",
+    "delete_clips",
+    "undo",
+]
+
+
+class EditorCommandRequest(BaseModel):
+    op: EditorOp
+    args: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class EditorCommandResponse(BaseModel):
+    result: dict[str, JsonValue]
+
+
+class EditorBridgeCommand(BaseModel):
+    id: str
+    op: EditorOp
+    args: dict[str, JsonValue]
+
+
+class EditorBridgePollRequest(BaseModel):
+    # How long the request may wait for a command before returning none.
+    wait_seconds: float = Field(default=25.0, ge=0.0, le=55.0)
+
+
+class EditorBridgePollResponse(BaseModel):
+    command: EditorBridgeCommand | None
+
+
+class EditorBridgeResultRequest(BaseModel):
+    ok: bool
+    result: dict[str, JsonValue] = Field(default_factory=dict)
+    error: str | None = None
+
+
+class EditorBridgeStatusResponse(BaseModel):
+    connected: bool
 
 
 class HealthResponse(BaseModel):

@@ -19,7 +19,13 @@ from inference.helper_gpu import CardMemory, choose_helper_index
 from inference.patches import diffusion_stage_cache as dsc
 from inference.patches import diffvae_decode_vram as decode_patch
 from services.gpu_info.gpu_info_impl import GpuInfoImpl
-from state.app_state_types import GpuSlot, VideoPipelineState
+from state.app_state_types import (
+    GenerationProgress,
+    GenerationRunning,
+    GpuGeneration,
+    GpuSlot,
+    VideoPipelineState,
+)
 from tests.fakes.services import FakeFastVideoPipeline
 
 _GIB = 1024**3
@@ -74,9 +80,11 @@ def _run_stage(stage: _FakeStage) -> _FakeModel:
 def _reset_cache_state():
     dsc.set_enabled(True)
     dsc.evict()
+    helper_gpu.set_enabled(True)
     yield
     dsc.set_enabled(True)
     dsc.evict()
+    helper_gpu.set_enabled(True)
 
 
 def test_helper_is_a_big_card_never_the_12gb_one() -> None:
@@ -228,3 +236,121 @@ def test_gpu_list_shows_the_video_card_and_the_helper_card(monkeypatch, client, 
     data = client.get("/api/gpu-devices").json()
     assert data["helper_loaded"] == "Text encoder (kept loaded) + video/audio decoders"
     assert data["loaded_model"] == "Video (ltx-2.5-22b-distilled)"
+
+
+# ---- Settings > GPU "Use the second GPU" -------------------------------------------------------
+
+_TWO_3090S = {
+    0: SimpleNamespace(uuid="bbbb1111-1111-1111-1111-111111111111", total_memory=24576 * _MIB),
+    1: SimpleNamespace(uuid="cccc2222-2222-2222-2222-222222222222", total_memory=24576 * _MIB),
+}
+
+
+def _see_two_3090s(monkeypatch) -> None:
+    """torch sees two 24 GB cards (the launcher's CUDA_VISIBLE_DEVICES) and NVML the three real ones."""
+    monkeypatch.delenv(helper_gpu.HELPER_GPU_ENV, raising=False)
+    monkeypatch.setitem(sys.modules, "pynvml", _three_card_nvml())
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: len(_TWO_3090S))
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda index: _TWO_3090S[index])
+
+
+def _load_split_video_pipeline(test_state) -> VideoPipelineState:
+    state = VideoPipelineState(
+        pipeline=FakeFastVideoPipeline(),
+        is_compiled=False,
+        ltx_model_id="ltx-2.5-22b-distilled",
+        loading_mode="full_models_loading",
+        helper_gpu=True,
+    )
+    test_state.state.gpu_slot = GpuSlot(active_pipeline=state)
+    return state
+
+
+def test_switched_off_split_never_picks_the_second_card(monkeypatch) -> None:
+    """Bug: the switch is ignored and the second 3090 is used anyway."""
+    _see_two_3090s(monkeypatch)
+
+    helper_gpu.set_enabled(False)
+    assert helper_gpu.helper_device_for(_MAIN) is None
+    # The GPU tab still offers the switch: the card is there, just not used.
+    assert helper_gpu.available_helper_for(_MAIN) == _HELPER
+
+    helper_gpu.set_enabled(True)
+    assert helper_gpu.helper_device_for(_MAIN) == _HELPER
+
+
+def test_turning_the_split_off_while_idle_unloads_the_model_and_frees_the_helper_role(
+    monkeypatch, client, test_state
+) -> None:
+    """Bug: after turning the switch off the second card keeps the text encoder and decoders."""
+    _see_two_3090s(monkeypatch)
+    _load_split_video_pipeline(test_state)
+
+    response = client.post("/api/settings", json={"useHelperGpu": False})
+
+    assert response.status_code == 200, response.text
+    assert test_state.state.gpu_slot is None
+    assert client.get("/api/gpu-devices").json()["helper_enabled"] is False
+    # The real GPU service (the test app uses a fake one) no longer marks the second 3090 as helper,
+    # but still reports it available so the GPU tab keeps the switch.
+    gpu = GpuInfoImpl()
+    assert [(d["name"], d["app_role"]) for d in gpu.get_gpu_devices()] == [
+        ("RTX 3080 Ti", None),
+        ("RTX 3090", "video"),
+        ("RTX 3090", None),
+    ]
+    assert gpu.get_helper_gpu_available() is True
+
+
+def test_turning_the_split_off_during_a_generation_applies_at_the_next_one(
+    client, test_state, create_fake_model_files
+) -> None:
+    """Bug: the settings save fails mid-generation, or the two-card pipeline is reused afterwards."""
+    create_fake_model_files()
+    split = test_state.pipelines.load_gpu_pipeline("fast")
+    assert split.helper_gpu is True
+    test_state.state.active_generation = GpuGeneration(
+        state=GenerationRunning(id="gen-1", progress=GenerationProgress("inference", 50, 4, 8))
+    )
+
+    response = client.post("/api/settings", json={"useHelperGpu": False})
+
+    assert response.status_code == 200, response.text
+    assert test_state.state.gpu_slot is not None  # the running generation keeps its model
+    assert helper_gpu.is_enabled() is False
+
+    test_state.state.active_generation = None
+    one_card = test_state.pipelines.load_gpu_pipeline("fast")
+    assert one_card is not split
+    assert one_card.helper_gpu is False
+
+
+def test_cloud_encoded_split_keeps_the_transformer_between_generations(tmp_path: Path) -> None:
+    """Bug: with prompts encoded by the LTX API, every generation reloads the 17 GB transformer."""
+    from safetensors.torch import save_file
+
+    vae = tmp_path / "vae.safetensors"
+    save_file({"x": torch.zeros(1)}, str(vae), metadata={"config": "{}"})
+    stage = _FakeStage("split.safetensors")
+    api_encoder = object()
+    pipeline = SimpleNamespace(
+        device=_MAIN,
+        dtype=torch.bfloat16,
+        stage=stage,
+        prompt_encoder=api_encoder,
+        video_decoder=SimpleNamespace(diffvae_optimization=None),
+        audio_decoder=None,
+    )
+    model_paths = SimpleNamespace(video_vae=lambda: str(vae), audio_vae=lambda: str(vae))
+
+    helper_gpu.install(pipeline, model_paths, _HELPER, encode_text=False)
+
+    assert pipeline.prompt_encoder is api_encoder  # no local encoder is built
+    assert pipeline.video_decoder._device == _HELPER
+    model = _run_stage(stage)
+    dsc.evict_between_generations()
+    assert model.freed_to is None
+    assert _run_stage(stage) is model
+    assert stage.build_count == 1
+

@@ -145,6 +145,9 @@ class VideoPipelineState:
     # Video VAE file the pipeline was built with. Fast decode swaps this path; a cached
     # pipeline loaded for the other decoder must be rebuilt.
     video_vae_path: str | None = None
+    # OSM: Settings > GPU "Use the second GPU" when the pipeline was built. Turning it on or off must
+    # rebuild the pipeline (the split moves the text encoder and decoders to the other card).
+    helper_gpu: bool = True
 
 
 @dataclass
