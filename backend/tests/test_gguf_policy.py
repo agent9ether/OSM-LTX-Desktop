@@ -12,7 +12,7 @@ from torch import nn
 
 from inference.gguf.dequant import dequantize
 from inference.gguf.pack import OSM_GGUF_METADATA_KEY, pack_gguf
-from inference.gguf.policy import GGUF_FUSE_RULE, GGUFLinear, build_policy, packed_layers, transformer_quantization
+from inference.gguf.policy import GGUF_FUSE_RULE_NAME, GGUFLinear, build_policy, packed_layers, transformer_quantization
 from tests.gguf_helpers import FakeTensor, random_blocks, write_gguf
 
 
@@ -99,18 +99,28 @@ def test_non_packed_checkpoints_never_get_the_gguf_policy() -> None:
     assert transformer_quantization("model.safetensors", fp8=False) is None
     fp8 = transformer_quantization("model.safetensors", fp8=True)
     assert fp8 is not None
-    assert fp8.fuse_rule is not GGUF_FUSE_RULE
+    assert fp8.fuse_rule.name != GGUF_FUSE_RULE_NAME
 
 
 def test_packed_checkpoint_gets_the_gguf_policy_even_with_fp8(tmp_path: Path) -> None:
     policy = transformer_quantization(str(_packed_checkpoint(tmp_path)), fp8=True)
     assert policy is not None
-    assert policy.fuse_rule is GGUF_FUSE_RULE
+    assert policy.fuse_rule.name == GGUF_FUSE_RULE_NAME
 
 
-def test_lora_on_gguf_transformer_raises_clear_error() -> None:
-    weight = torch.zeros(4, 68, dtype=torch.uint8)
+def test_lora_fuse_rule_fuses_float_weights_and_leaves_packed_weights_alone(tmp_path: Path) -> None:
+    """Bug: ltx-core refuses LoRAs on a packed checkpoint (wrong logical shape), or a LoRA delta is written
+    into the packed GGML bytes and corrupts them."""
+    rule = build_policy(_packed_checkpoint(tmp_path)).fuse_rule
+    assert rule.logical_weight_shape is not None
+    # The packed Q8_0 layer is stored as (4, 68) bytes; LoRA factors are checked against its real (4, 64).
+    assert rule.logical_weight_shape(torch.Size((4, 68)), torch.uint8) == torch.Size((4, 64))
+    assert rule.logical_weight_shape(torch.Size((4, 64)), torch.bfloat16) == torch.Size((4, 64))
+
     # Bound first: test_no_mock_usage rejects direct calls to anything named patch.
-    apply_lora = GGUF_FUSE_RULE.patch
-    with pytest.raises(ValueError, match="LoRAs cannot be applied to a GGUF transformer"):
-        apply_lora("transformer_blocks.0.attn1.to_q.weight", weight, torch.zeros(4, 64), {})
+    apply_lora = rule.patch
+    packed = torch.zeros(4, 68, dtype=torch.uint8)
+    assert apply_lora("transformer_blocks.0.attn1.to_q.weight", packed, torch.ones(4, 64), {}) == {}
+    float_weight = torch.ones(4, 64, dtype=torch.bfloat16)
+    fused = apply_lora("proj_out.weight", float_weight, torch.full((4, 64), 0.5, dtype=torch.bfloat16), {})
+    torch.testing.assert_close(fused["proj_out.weight"], torch.full((4, 64), 1.5, dtype=torch.bfloat16))

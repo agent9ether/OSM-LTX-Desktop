@@ -262,6 +262,151 @@ export function sceneStartImage(project: Project, scene: Scene): IngredientImage
   return ingredient.images[ingredient.mainImageIndex] ?? ingredient.images[0] ?? null
 }
 
+const SHEET_ORDER: readonly Ingredient['type'][] = ['character', 'wardrobe', 'prop', 'vehicle', 'location', 'style']
+
+/** The Ingredients IC-LoRA takes at most this many reference images. */
+export const INGREDIENTS_MAX_IMAGES = 10
+/** The Ingredients IC-LoRA strength its recipe is tuned for (Home default). */
+export const INGREDIENTS_DEFAULT_STRENGTH = 1.35
+
+export interface SceneReference {
+  ingredient: Ingredient
+  image: IngredientImage
+}
+
+/**
+ * How a scene generates:
+ * - ``start-frame``: image-to-video from the start-frame ingredient's main image;
+ * - ``ingredients``: the Ingredients IC-LoRA with the main image of each linked ingredient that has one
+ *   (up to 10), so characters, props and places keep their look;
+ * - ``text``: text-to-video.
+ */
+export type SceneGenerationMode =
+  | { kind: 'start-frame'; image: IngredientImage }
+  | { kind: 'ingredients'; references: SceneReference[]; strength: number }
+  | { kind: 'text' }
+
+export function sceneGenerationMode(project: Project, scene: Scene): SceneGenerationMode {
+  const start = sceneStartImage(project, scene)
+  if (start) return { kind: 'start-frame', image: start }
+  const references = scene.ingredientIds
+    .flatMap((id) => project.ingredients.filter((ingredient) => ingredient.id === id))
+    .flatMap((ingredient) => {
+      const image = ingredient.images[ingredient.mainImageIndex] ?? ingredient.images[0]
+      return image ? [{ ingredient, image }] : []
+    })
+    // Characters first, settings and styles last, as in the recipe's own sheets: with the setting
+    // first the LoRA showed the sheet or drew its labels as text in testing.
+    .sort((a, b) => SHEET_ORDER.indexOf(a.ingredient.type) - SHEET_ORDER.indexOf(b.ingredient.type))
+    .slice(0, INGREDIENTS_MAX_IMAGES)
+  if (references.length === 0) return { kind: 'text' }
+  // One LoRA strength per job: the strongest any linked ingredient asks for.
+  const strength = Math.max(...references.map(({ ingredient }) => ingredient.strength))
+  return { kind: 'ingredients', references, strength }
+}
+
+/** The Ingredients sheet's word for each ingredient type (the recipe's own prompts say "Setting"). */
+const SHEET_ROLE: Record<Ingredient['type'], string> = {
+  character: 'Character',
+  prop: 'Prop',
+  wardrobe: 'Wardrobe',
+  location: 'Setting',
+  vehicle: 'Vehicle',
+  style: 'Style',
+}
+
+/**
+ * Where each image lands on the backend's reference sheet, as the recipe's prompts name it ("Top Row
+ * Left", "Right", ...), by input index. Mirrors ``layout_panels`` / ``_rows`` in
+ * backend/services/features/video/reference_sheet.py: panels are placed widest first, in rows of about
+ * equal total aspect, ``round(sqrt(sum of aspects / canvas aspect))`` rows.
+ */
+export function sheetPanelPositions(imageAspects: readonly number[], canvasAspect: number): string[] {
+  const count = imageAspects.length
+  if (count === 0) return []
+  const order = imageAspects.map((aspect, index) => ({ aspect, index })).sort((a, b) => b.aspect - a.aspect)
+  const ordered = order.map(({ aspect }) => aspect)
+  const total = ordered.reduce((sum, aspect) => sum + aspect, 0)
+  const rowCount = Math.max(1, Math.min(count, Math.floor(Math.sqrt(total / canvasAspect) + 0.5)))
+  const target = total / rowCount
+  const rows: [number, number][] = []
+  let start = 0
+  for (let row = 0; row < rowCount; row += 1) {
+    let end = count
+    if (row < rowCount - 1) {
+      let running = 0
+      let bestDiff = Infinity
+      for (let stop = start + 1; stop <= count - (rowCount - row - 1); stop += 1) {
+        running += ordered[stop - 1]
+        if (Math.abs(target - running) < bestDiff) {
+          bestDiff = Math.abs(target - running)
+          end = stop
+        }
+      }
+    }
+    rows.push([start, end])
+    start = end
+  }
+  const rowNames = rowCount === 1 ? [''] : rowCount === 2 ? ['Top Row', 'Bottom Row'] : rows.map((_, row) => (
+    row === 0 ? 'Top Row' : row === rowCount - 1 ? 'Bottom Row' : rowCount === 3 ? 'Middle Row' : `Row ${row + 1}`
+  ))
+  const positions: string[] = new Array<string>(count)
+  rows.forEach(([rowStart, rowEnd], row) => {
+    const size = rowEnd - rowStart
+    for (let slot = 0; slot < size; slot += 1) {
+      const place = size === 1 ? '' : size === 2 ? ['Left', 'Right'][slot] : size === 3 ? ['Left', 'Center', 'Right'][slot] : `Panel ${slot + 1}`
+      positions[order[rowStart + slot].index] = [rowNames[row], place].filter(Boolean).join(' ') || 'Panel'
+    }
+  })
+  return positions
+}
+
+function aspectOf(text: string): number {
+  const [w, h] = text.split(':').map(Number)
+  return w > 0 && h > 0 ? w / h : 16 / 9
+}
+
+/**
+ * The Ingredients IC-LoRA prompt, in the recipe's own form: "Reference sheet:" describing each panel by
+ * its position and role (no names: the model would draw a name as on-screen text), then "Generated
+ * video:" with the scene prompt, then the dialog.
+ */
+export function ingredientsSheetPrompt(scene: Scene, references: readonly SceneReference[], canvasAspectRatio = '16:9'): string {
+  const prompt = scene.prompt.trim()
+  if (!prompt) throw new StoryboardError(`Scene '${scene.title}' has no prompt yet.`)
+  const positions = sheetPanelPositions(
+    references.map(({ image }) => (image.width && image.height ? image.width / image.height : 16 / 9)),
+    aspectOf(canvasAspectRatio),
+  )
+  const panels = references.map(({ ingredient }, index) => {
+    const snippet = ingredient.promptSnippet.trim() || ingredient.description.trim() || INGREDIENT_ROLE_FALLBACK
+    const sentence = /[.!?]$/.test(snippet) ? snippet : `${snippet}.`
+    return `${positions[index]} (${SHEET_ROLE[ingredient.type]}): ${sentence}`
+  })
+  // Spoken lines go inside the scene, as the recipe's prompts write them: a separate "Dialogue:"
+  // section made the LoRA show the sheet or draw text in testing.
+  const spoken = spokenLines(scene.dialog)
+  const scenePart = /[.!?]$/.test(prompt) ? prompt : `${prompt}.`
+  return [`Reference sheet: ${panels.join(' ')}`, `Generated video: ${spoken ? `${scenePart} ${spoken}` : scenePart}`].join('\n\n')
+}
+
+const INGREDIENT_ROLE_FALLBACK = 'as shown in the reference image'
+
+/** ``Jonas: "You're late."`` lines as ``Jonas says: "You're late."`` sentences; other lines are quoted. */
+export function spokenLines(dialog: string): string {
+  return dialog
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const match = /^([^:"]{1,40}):\s*(.+)$/.exec(line)
+      if (!match) return /^".*"$/.test(line) ? `Someone says: ${line}` : `Someone says: "${line}"`
+      const words = match[2].trim()
+      return `${match[1].trim()} says: ${/^".*"$/.test(words) ? words : `"${words}"`}`
+    })
+    .join(' ')
+}
+
 // ---- timeline -------------------------------------------------------------------------------
 
 /**

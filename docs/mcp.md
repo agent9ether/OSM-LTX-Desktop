@@ -113,10 +113,20 @@ styles. `get_project` lists them under `ingredients` (with the scene numbers tha
 | `link_ingredient` / `unlink_ingredient` | Uses an ingredient in a scene, or stops using it |
 | `set_scene_start_frame` | Starts a scene from an ingredient's main image (image-to-video), or clears it |
 
-When a scene is generated, each linked ingredient's prompt snippet is added to its prompt
-("Details: Eva (character): …"), between the scene prompt and the dialog. With a start frame
-the scene is generated image-to-video from that ingredient's main image.
+How a scene generates:
 
-Reference images are also kept for the Ingredients IC-LoRA, which needs LoRA support for GGUF
-transformers (not available yet); `strength` is stored for it. Image paths are all checked
-before any is copied. Deleting ingredients is deliberately not a tool.
+- **Start frame set**: image-to-video from that ingredient's main image.
+- **Linked ingredients with images** (and no start frame): the Ingredients IC-LoRA, with each
+  one's main image as a reference (characters first, at most 10) and the highest `strength`
+  among them. The prompt follows the recipe's form: `Reference sheet: Left (Character): <snippet>.
+  Right (Setting): <snippet>. Generated video: <scene prompt> Jonas says: "…"`. Panels are named
+  by position and role only, never by ingredient name, and dialog is spoken inside the scene: in
+  testing, names and a separate "Dialogue:" section were drawn as on-screen text, and extra
+  negative-prompt words made the LoRA show the reference sheet instead of a scene. The
+  Ingredients LoRA must be downloaded (Settings > Models).
+- **Otherwise**: text-to-video, with each linked ingredient's prompt snippet added after the
+  scene prompt ("Details: Eva (character): …").
+
+LoRAs run on GGUF transformers too: each LoRA's low-rank factors are attached to the packed
+layers and applied unfused (`inference/gguf/lora.py`). Image paths are all checked before any
+is copied. Deleting ingredients is deliberately not a tool.

@@ -33,6 +33,7 @@ import {
   buildStoryboardTimeline,
   createScene,
   currentVersion,
+  sceneGenerationMode,
   deleteScene,
   duplicateScene,
   moveScene,
@@ -460,6 +461,14 @@ export function Storyboard({ project }: { project: Project }) {
               ))}
             </select>
           </label>
+          <p className={styles.muted} data-testid="scene-generation-mode">{(() => {
+            const mode = sceneGenerationMode(project, selected)
+            if (mode.kind === 'start-frame') return 'Generates image-to-video from the start frame.'
+            if (mode.kind === 'ingredients') {
+              return `Generates with the Ingredients LoRA from ${mode.references.length} reference image${mode.references.length === 1 ? '' : 's'} (${mode.references.map(({ ingredient }) => ingredient.name).join(', ')}), strength ${mode.strength.toFixed(2)}.`
+            }
+            return 'Generates text-to-video. Link ingredients with images to keep their look.'
+          })()}</p>
 
           <div className={styles.versions}>
             <span className={styles.fieldLabel}>Versions ({versions.length})</span>

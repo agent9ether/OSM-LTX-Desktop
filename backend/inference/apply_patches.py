@@ -46,6 +46,8 @@ def apply_patches(*, smart_app_control_on: bool = False) -> bool:
     del _diffusion_stage_cache
     import inference.patches.gguf_resident_transformer as _gguf_resident_transformer  # pyright: ignore[reportUnusedImport]  # OSM: packed GGUF transformers stay resident instead of streaming
     del _gguf_resident_transformer
+    import inference.patches.gguf_lora_adapters as _gguf_lora_adapters  # pyright: ignore[reportUnusedImport]  # OSM: LoRAs run unfused on packed GGUF transformer layers
+    del _gguf_lora_adapters
     import inference.patches.gguf_text_encoder as _gguf_text_encoder  # pyright: ignore[reportUnusedImport]  # OSM: load packed GGUF Gemma text encoders
     del _gguf_text_encoder
     import inference.patches.diffvae_decode_vram as _diffvae_decode_vram  # pyright: ignore[reportUnusedImport]  # Remove once upstream decode tiling is confirmed sufficient (E1)

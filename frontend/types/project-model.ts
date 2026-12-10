@@ -384,8 +384,8 @@ export const ingredientSchema = z.object({
   tags: z.array(z.string()).default([]),
   promptSnippet: z.string().default(''),
   notes: z.string().default(''),
-  // LoRA strength for the Ingredients IC-LoRA, used once GGUF transformers take LoRAs.
-  strength: z.number().default(1),
+  // Ingredients IC-LoRA strength when a scene generates from this ingredient's image.
+  strength: z.number().default(1.35),
   images: z.array(ingredientImageSchema).default([]),
   // The image used as the scene's start frame and as the card's main picture.
   mainImageIndex: z.number().default(0),

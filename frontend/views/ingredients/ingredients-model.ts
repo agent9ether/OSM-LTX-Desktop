@@ -35,6 +35,8 @@ export const INGREDIENT_SECTION_LABEL: Record<IngredientType, string> = {
 }
 
 const MAX_STRENGTH = 2
+// The Ingredients IC-LoRA recipe's tuned strength.
+const DEFAULT_STRENGTH = 1.35
 
 function makeId(): string {
   return `ingredient-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
@@ -76,7 +78,7 @@ export function createIngredient(fields: IngredientFields): Ingredient {
     tags: cleanTags(fields.tags ?? []),
     promptSnippet: fields.promptSnippet ?? '',
     notes: fields.notes ?? '',
-    strength: clampStrength(fields.strength ?? 1),
+    strength: clampStrength(fields.strength ?? DEFAULT_STRENGTH),
     images: [...(fields.images ?? [])],
     mainImageIndex: 0,
     versions: [],

@@ -3,8 +3,12 @@
 ``build_policy`` reads the packed checkpoint's ``osm_gguf`` header entry and returns a
 ``QuantizationPolicy`` whose module operation swaps each listed ``nn.Linear`` for a :class:`GGUFLinear`
 holding the packed bytes. Weights load unchanged (``U8`` into ``U8``), so block streaming sizes its
-buffers from the swapped shell exactly as it does for fp8. LoRA fusion into packed weights is not
-implemented: the fuse rule raises a clear error instead of producing wrong weights.
+buffers from the swapped shell exactly as it does for fp8.
+
+LoRAs: packed weights cannot take a fused LoRA delta (OSM can dequantize GGML blocks but not
+requantize them), so the fuse rule fuses only the float tensors and leaves packed ones alone. Each
+:class:`GGUFLinear` instead holds the LoRAs' low-rank factors and adds them in its forward
+(``inference.gguf.lora`` attaches them after every build).
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from inference.gguf.dequant import dequantize
 from inference.gguf.format import QUANT_TYPES_BY_NAME
 from inference.gguf.pack import FORMAT_VERSION, OSM_GGUF_METADATA_KEY, PACKED_SUFFIX
 from ltx_core.loader.checkpoint import CheckpointReader
+from ltx_core.loader.lora import FLOAT_FUSE_RULE
 from ltx_core.loader.module_ops import ModuleOps
 from ltx_core.loader.sd_ops import SDOps
 from ltx_core.loader.units import FuseRule
@@ -63,12 +68,22 @@ class GGUFLinear(nn.Module):
             self.bias = nn.Parameter(torch.empty(out_features, dtype=bias_dtype, device=device), requires_grad=False)
         else:
             self.register_parameter("bias", None)
+        # Unfused LoRAs: (A of shape (rank, in), B of shape (out, rank), strength). Plain attributes, not
+        # parameters, so they stay out of the state dict that ltx-core loads and caches.
+        self.lora_adapters: list[tuple[torch.Tensor, torch.Tensor, float]] = []
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         weight = dequantize(self.weight, self.qtype, (self.out_features, self.in_features), x.dtype)
         stored_bias = cast(torch.Tensor | None, self.bias)
         bias = stored_bias.to(x.dtype) if stored_bias is not None else None
-        return nn.functional.linear(x, weight, bias)
+        out = nn.functional.linear(x, weight, bias)
+        for down, up, strength in self.lora_adapters:
+            # strength * x @ (B @ A)^T, computed through the rank instead of building B @ A.
+            # Factors in pinned host memory are copied in here; on the GPU these are no-ops.
+            down_here = down.to(x.device, x.dtype, non_blocking=True)
+            up_here = up.to(x.device, x.dtype, non_blocking=True)
+            out = out + nn.functional.linear(nn.functional.linear(x, down_here), up_here) * strength
+        return out
 
     def extra_repr(self) -> str:
         return f"in_features={self.in_features}, out_features={self.out_features}, qtype={self.qtype}"
@@ -224,21 +239,44 @@ def _has_transformer_blocks(model: nn.Module) -> bool:
     return hasattr(model, "transformer_blocks")
 
 
-def _reject_lora(
-    key: str, _weight: torch.Tensor, _delta: torch.Tensor, _clean: Mapping[str, torch.Tensor]
+GGUF_FUSE_RULE_NAME = "osm-gguf"
+
+
+def _fuse_float_only(
+    key: str, weight: torch.Tensor, delta: torch.Tensor, clean: Mapping[str, torch.Tensor]
 ) -> Mapping[str, torch.Tensor]:
-    raise ValueError(
-        f"LoRAs cannot be applied to a GGUF transformer yet ({key!r}). "
-        "Switch the transformer back to bf16 in Settings to use LoRAs."
-    )
+    """Fuse LoRA deltas into float tensors as usual; leave packed (``U8``) weights untouched. Their LoRAs
+    run unfused inside :class:`GGUFLinear` (see ``inference.gguf.lora``)."""
+    if weight.dtype == torch.uint8:
+        return {}
+    return FLOAT_FUSE_RULE.patch(key, weight, delta, clean)
 
 
-GGUF_FUSE_RULE = FuseRule("osm-gguf", torch.bfloat16, _reject_lora)
+def build_fuse_rule(checkpoint_path: str | Path) -> FuseRule:
+    """The LoRA fuse rule for ``checkpoint_path``. ltx-core checks LoRA factor shapes against each weight's
+    logical shape; a packed weight is stored as ``(out, row_bytes)``, so this maps it back to ``(out, in)``."""
+    logical: dict[tuple[int, int], int] = {}
+    for qtype, out_features, in_features in packed_layers(str(checkpoint_path)).values():
+        quant = QUANT_TYPES_BY_NAME[qtype]
+        row_bytes = in_features // quant.block_elems * quant.block_bytes
+        known = logical.setdefault((out_features, row_bytes), in_features)
+        if known != in_features:
+            raise ValueError(f"packed layers of {checkpoint_path} share a stored shape but differ in width")
+
+    def logical_weight_shape(shape: torch.Size, dtype: torch.dtype) -> torch.Size:
+        if dtype != torch.uint8 or len(shape) != 2:
+            return shape
+        in_features = logical.get((int(shape[0]), int(shape[1])))
+        return shape if in_features is None else torch.Size((shape[0], in_features))
+
+    return FuseRule(GGUF_FUSE_RULE_NAME, torch.bfloat16, _fuse_float_only, logical_weight_shape=logical_weight_shape)
 
 
 def build_policy(checkpoint_path: str | Path) -> QuantizationPolicy:
     """Quantization policy that loads ``checkpoint_path``'s packed GGUF layers as :class:`GGUFLinear`."""
-    return QuantizationPolicy(sd_ops=(), module_ops=(_swap_op(str(checkpoint_path)),), fuse_rule=GGUF_FUSE_RULE)
+    return QuantizationPolicy(
+        sd_ops=(), module_ops=(_swap_op(str(checkpoint_path)),), fuse_rule=build_fuse_rule(checkpoint_path)
+    )
 
 
 def transformer_quantization(checkpoint_path: str, *, fp8: bool) -> QuantizationPolicy | None:

@@ -289,7 +289,7 @@ export function Ingredients({ project }: { project: Project }) {
             <span className={styles.fieldLabel}>LoRA strength · {selected.strength.toFixed(2)}</span>
             <input type="range" min={0} max={2} step={0.05} value={selected.strength}
               onChange={(event) => editIngredient(selected.id, { strength: Number(event.target.value) })} />
-            <span className={styles.hint}>Used by the Ingredients LoRA once GGUF models can load LoRAs.</span>
+            <span className={styles.hint}>How strongly the Ingredients LoRA holds this look when a scene uses its image (1.35 is the tuned default). A scene uses the highest strength among its ingredients.</span>
           </label>
           <BlurField label="Prompt snippet" multiline rows={4} value={selected.promptSnippet}
             placeholder="a young athletic man, short brown wavy hair, outdoor travel jacket, backpack"

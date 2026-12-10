@@ -17,7 +17,8 @@ import {
   markGenerationFailed,
   markGenerationStarted,
   scenePrompt,
-  sceneStartImage,
+  ingredientsSheetPrompt,
+  sceneGenerationMode,
   snapDuration,
 } from './storyboard-model'
 
@@ -50,6 +51,21 @@ async function activeVideoModel(): Promise<Params['model']> {
   throw new StoryboardError('No local video model is installed. Install one in Settings > Models.')
 }
 
+// The Ingredients recipe's own negative prompt. Adding words ("text, labels") made the LoRA fall back to
+// showing the reference sheet in testing, so keep it as the recipe has it.
+const INGREDIENTS_NEGATIVE_PROMPT = 'split screen grid, reference sheet panels visible, blurry, jittery, distorted'
+
+/** Import local image files as backend assets (the generation API takes asset ids). */
+async function importImages(paths: string[]): Promise<string[]> {
+  const ids: string[] = []
+  for (const path of paths) {
+    const imported = await ApiClient.ingestAsset({ path })
+    if (!imported.ok) throw new StoryboardError(`Could not use the image ${path.split(/[\\/]/).pop()}: ${imported.error.message}`)
+    ids.push(imported.data.id)
+  }
+  return ids
+}
+
 /** Queue a scene's next version. Returns the generation id. */
 export async function queueSceneGeneration(projects: StoryboardProjects, projectId: string, sceneId: string): Promise<string> {
   const project = readProject(projectId)
@@ -57,13 +73,17 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
   const scene = findScene(project, sceneId)
   if (scene.pendingGenerationId) throw new StoryboardError(`Scene '${scene.title}' is already generating.`)
   const settings = project.storyboard
-  const startImage = sceneStartImage(project, scene)
+  const mode = sceneGenerationMode(project, scene)
+  const model = await activeVideoModel()
+  const duration = snapDuration(scene.duration) as Params['duration']
+  const resolution = RESOLUTIONS.includes(settings.resolution as Params['resolution']) ? settings.resolution as Params['resolution'] : '540p'
+  const aspectRatio = ASPECTS.includes(settings.aspectRatio as Params['aspectRatio']) ? settings.aspectRatio as Params['aspectRatio'] : '16:9'
   const params: Params = {
     prompt: scenePrompt(scene, project.ingredients),
-    model: await activeVideoModel(),
-    duration: snapDuration(scene.duration) as Params['duration'],
-    resolution: RESOLUTIONS.includes(settings.resolution as Params['resolution']) ? settings.resolution as Params['resolution'] : '540p',
-    aspectRatio: ASPECTS.includes(settings.aspectRatio as Params['aspectRatio']) ? settings.aspectRatio as Params['aspectRatio'] : '16:9',
+    model,
+    duration,
+    resolution,
+    aspectRatio,
     fps: FPS.includes(settings.fps as Params['fps']) ? settings.fps as Params['fps'] : 24,
     cameraMotion: 'none',
     negativePrompt: '',
@@ -71,16 +91,32 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
     promptProvenance: 'typed',
   }
   let created
-  if (startImage) {
+  if (mode.kind === 'start-frame') {
     // Image-to-video from the start-frame ingredient's main image. The frame keeps the storyboard's
     // aspect ratio; the image is cropped to it.
-    const imported = await ApiClient.ingestAsset({ path: startImage.path })
-    if (!imported.ok) throw new StoryboardError(`Could not use the start image: ${imported.error.message}`)
-    created = await ApiClient.createImageToVideo({
+    const [assetId] = await importImages([mode.image.path])
+    created = await ApiClient.createImageToVideo({ contract_version: 1, params, inputs: { startFrame: { assetId } } })
+  } else if (mode.kind === 'ingredients') {
+    // The Ingredients IC-LoRA keeps each linked ingredient's look from its main image.
+    const assetIds = await importImages(mode.references.map(({ image }) => image.path))
+    created = await ApiClient.createIcLoraRecipe('ingredients', {
       contract_version: 1,
-      params,
-      inputs: { startFrame: { assetId: imported.data.id } },
+      inputs: { images: assetIds.map((assetId) => ({ assetId })) },
+      params: {
+        prompt: ingredientsSheetPrompt(scene, mode.references, aspectRatio),
+        negativePrompt: INGREDIENTS_NEGATIVE_PROMPT,
+        model,
+        duration: duration ?? 5,
+        resolution,
+        aspectRatio,
+        promptProvenance: 'typed',
+        scale: mode.strength,
+        variantId: model === 'ltx-2.5-fast' ? 'ltx-2.5__ingredients' : 'ltx-2.3__ingredients',
+      },
     })
+    if (!created.ok && created.error.code === 'IC_LORA_NOT_DOWNLOADED') {
+      throw new StoryboardError('This scene uses ingredient images, which need the Ingredients LoRA. Download it in Settings > Models (or set a start frame instead).')
+    }
   } else {
     created = await ApiClient.createTextToVideo({ contract_version: 1, params })
   }
