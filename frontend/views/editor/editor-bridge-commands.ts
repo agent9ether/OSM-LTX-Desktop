@@ -55,7 +55,18 @@ import {
   updateIngredient,
   type IngredientEdit,
 } from '../ingredients/ingredients-model'
-import { ingredientTypeValues } from '../../types/project-model'
+import { ingredientTypeValues, sceneTransitionValues, versionVerdictValues } from '../../types/project-model'
+import {
+  addComment,
+  isTransition,
+  isVerdict,
+  sceneRanges,
+  setCommentResolved,
+  setSceneTransition,
+  setVersionVerdict,
+  versionNote,
+  versionVerdict,
+} from '../storyboard/review-model'
 
 const MEDIA_PROBE_TIMEOUT_MS = 15000
 
@@ -244,9 +255,11 @@ function saveProject(projects: ProjectsApi, projectId: string, change: (project:
 }
 
 function describeScenes(project: Project): Record<string, unknown>[] {
+  const ranges = sceneRanges(project)
   return project.scenes.map((scene, index) => {
     const take = currentVersion(project, scene)
     const versions = sceneVersions(project, scene)
+    const range = ranges[index]
     return {
       id: scene.id,
       number: index + 1,
@@ -262,6 +275,22 @@ function describeScenes(project: Project): Record<string, unknown>[] {
       current_video: take?.path ?? null,
       generating: scene.pendingGenerationId !== null,
       last_error: scene.lastError,
+      start: Math.round(range.start * 100) / 100,
+      end: Math.round(range.end * 100) / 100,
+      transition: scene.transition,
+      version_reviews: versions.map((version) => ({
+        version: version.index + 1,
+        verdict: versionVerdict(scene, version.take.path),
+        note: versionNote(scene, version.take.path),
+      })),
+      comments: scene.comments.map((comment) => ({
+        id: comment.id,
+        author: comment.author,
+        text: comment.text,
+        at: comment.at,
+        resolved: comment.resolved,
+      })),
+      recent_history: scene.events.slice(-5).map((event) => event.text),
     }
   })
 }
@@ -346,6 +375,39 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const { queueSceneGeneration } = await import('../storyboard/scene-generation')
       const generationId = await queueSceneGeneration(projects, projectId, sceneId)
       return { scene_id: sceneId, generation_id: generationId }
+    }
+    case 'add_scene_comment': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      const at = args.optionalNumber('at')
+      let commentId = ''
+      saveProject(projects, projectId, (project) => {
+        const added = addComment(project, sceneId, args.string('text'), { author: args.optionalString('author') ?? 'Agent', at: at ?? null })
+        commentId = added.commentId
+        return added.project
+      })
+      return { comment_id: commentId }
+    }
+    case 'resolve_scene_comment': {
+      const projectId = args.string('project_id')
+      const resolved = rawArgs.resolved !== false
+      saveProject(projects, projectId, (project) => setCommentResolved(project, args.string('scene_id'), args.string('comment_id'), resolved))
+      return { resolved }
+    }
+    case 'set_version_verdict': {
+      const projectId = args.string('project_id')
+      const verdict = args.string('verdict')
+      if (!isVerdict(verdict)) throw new EditorBridgeError(`'verdict' must be one of ${versionVerdictValues.join(', ')}.`)
+      const version = Math.round(args.number('version'))
+      saveProject(projects, projectId, (project) => setVersionVerdict(project, args.string('scene_id'), version - 1, verdict, args.optionalString('note')))
+      return { version, verdict }
+    }
+    case 'set_scene_transition': {
+      const projectId = args.string('project_id')
+      const transition = args.string('transition')
+      if (!isTransition(transition)) throw new EditorBridgeError(`'transition' must be one of ${sceneTransitionValues.join(', ')}.`)
+      saveProject(projects, projectId, (project) => setSceneTransition(project, args.string('scene_id'), transition))
+      return { transition }
     }
     case 'add_ingredient': {
       const projectId = args.string('project_id')

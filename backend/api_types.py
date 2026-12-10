@@ -275,6 +275,10 @@ EditorOp = Literal[
     "link_ingredient",
     "unlink_ingredient",
     "set_scene_start_frame",
+    "add_scene_comment",
+    "resolve_scene_comment",
+    "set_version_verdict",
+    "set_scene_transition",
 ]
 
 

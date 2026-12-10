@@ -130,3 +130,24 @@ How a scene generates:
 LoRAs run on GGUF transformers too: each LoRA's low-rank factors are attached to the packed
 layers and applied unfused (`inference/gguf/lora.py`). Image paths are all checked before any
 is copied. Deleting ingredients is deliberately not a tool.
+
+## Review tools
+
+The Review tab plays the whole cut, shows Video / Dialog / Transitions / Status lanes, and keeps
+per-scene review data. `get_project` reports it for every scene: `comments`, `version_reviews`
+(a verdict and note per version), `transition`, `start` / `end` in the cut (from each current
+version's real length) and `recent_history`.
+
+| Tool | What it does |
+|---|---|
+| `add_scene_comment` | Leaves a note on a scene, optionally `at` a moment of its current version; author defaults to "Agent" |
+| `resolve_scene_comment` | Resolves (or, with `resolved: false`, reopens) a comment |
+| `set_version_verdict` | Marks one version `draft`, `in-review`, `approved` or `rejected`, with an optional note |
+| `set_scene_transition` | How a scene starts after the previous one: `cut`, `dissolve`, `fade-black`, `fade-white` |
+
+A verdict belongs to its version's video, so it stays put when versions are added or the current
+one changes. `storyboard_to_timeline` turns transitions into timeline clip transitions (0.5 s):
+a dissolve joins two clips, a fade covers both edges, a fade on scene 1 fades in, and the
+storyboard's "Fade out at the end" fades the last clip out. The app's MP4 export does not render
+clip transitions yet (they show in the editor preview and in XML exports). Every change is also
+written to the scene's history (newest 200 kept).

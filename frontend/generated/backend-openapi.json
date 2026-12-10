@@ -4125,7 +4125,11 @@
               "add_ingredient_images",
               "link_ingredient",
               "unlink_ingredient",
-              "set_scene_start_frame"
+              "set_scene_start_frame",
+              "add_scene_comment",
+              "resolve_scene_comment",
+              "set_version_verdict",
+              "set_scene_transition"
             ],
             "title": "Op",
             "type": "string"
@@ -4247,7 +4251,11 @@
               "add_ingredient_images",
               "link_ingredient",
               "unlink_ingredient",
-              "set_scene_start_frame"
+              "set_scene_start_frame",
+              "add_scene_comment",
+              "resolve_scene_comment",
+              "set_version_verdict",
+              "set_scene_transition"
             ],
             "title": "Op",
             "type": "string"

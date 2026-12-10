@@ -73,7 +73,7 @@ function errorText(error: unknown): string {
 }
 
 /** A text field that saves when it loses focus, so typing does not rewrite the project per key. */
-function SceneField({
+export function SceneField({
   label,
   value,
   multiline = false,

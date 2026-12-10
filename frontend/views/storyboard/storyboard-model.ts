@@ -14,14 +14,30 @@ import {
   type IngredientImage,
   type Project,
   type Scene,
+  type TimelineClip,
 } from '../../types/project-model.ts'
 import { insertAssetsToTimeline } from '../editor/editor-actions.ts'
 import { getEditorModel, updatedProject } from '../editor/editor-project-bridging.ts'
-import { createInitialEditorState } from '../editor/editor-state.ts'
+import { createInitialEditorState, type EditorModel } from '../editor/editor-state.ts'
 
 export const STORYBOARD_TIMELINE_NAME = 'Storyboard cut'
 
 export class StoryboardError extends Error {}
+
+/** A scene keeps its newest history events up to this many. */
+export const MAX_SCENE_EVENTS = 200
+
+/** ``scene`` with ``text`` appended to its history (oldest dropped past the cap). */
+export function withEvent(scene: Scene, text: string): Scene {
+  return { ...scene, events: [...scene.events, { at: Date.now(), text }].slice(-MAX_SCENE_EVENTS) }
+}
+
+const STATUS_WORD: Record<Scene['status'], string> = {
+  draft: 'Draft',
+  'needs-edit': 'Needs Edit',
+  approved: 'Approved',
+  regenerate: 'Regenerate',
+}
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
@@ -48,6 +64,11 @@ export function createScene(fields: Partial<Omit<Scene, 'id' | 'createdAt'>> = {
     lastError: null,
     ingredientIds: [...(fields.ingredientIds ?? [])],
     startFrameIngredientId: fields.startFrameIngredientId ?? null,
+    // A duplicate starts its own review: no comments, verdicts or history are copied.
+    comments: [],
+    versionReviews: [],
+    events: [],
+    transition: fields.transition ?? 'cut',
     id: makeId('scene'),
     createdAt: Date.now(),
   }
@@ -76,7 +97,19 @@ export type SceneEdit = Partial<Pick<Scene, 'title' | 'act' | 'prompt' | 'dialog
 export function updateScene(project: Project, sceneId: string, edit: SceneEdit): Project {
   findScene(project, sceneId)
   const patch = edit.duration === undefined ? edit : { ...edit, duration: snapDuration(edit.duration) }
-  return touched(project, project.scenes.map((scene) => (scene.id === sceneId ? { ...scene, ...patch } : scene)))
+  return touched(project, project.scenes.map((scene) => {
+    if (scene.id !== sceneId) return scene
+    let next: Scene = { ...scene, ...patch }
+    if (patch.status !== undefined && patch.status !== scene.status) {
+      next = withEvent(next, `Status: ${STATUS_WORD[scene.status]} → ${STATUS_WORD[patch.status]}`)
+    }
+    const changed = (['prompt', 'dialog', 'shotNotes'] as const).filter((field) => patch[field] !== undefined && patch[field] !== scene[field])
+    if (changed.length) {
+      const words: Record<(typeof changed)[number], string> = { prompt: 'Prompt', dialog: 'Dialog', shotNotes: 'Shot notes' }
+      next = withEvent(next, `${changed.map((field) => words[field]).join(', ')} edited`)
+    }
+    return next
+  }))
 }
 
 /** Remove a scene. Its video asset and takes stay in the project's assets. */
@@ -139,7 +172,10 @@ export function setCurrentVersion(project: Project, sceneId: string, index: numb
   const versions = sceneVersions(project, scene)
   const chosen = versions[index]
   if (!chosen) throw new StoryboardError(`Scene '${scene.title}' has no version ${index + 1}.`)
-  return touched(project, project.scenes, project.assets.map((asset) => {
+  const scenes = project.scenes.map((candidate) => (
+    candidate.id === sceneId ? withEvent(candidate, `Version ${index + 1} made current`) : candidate
+  ))
+  return touched(project, scenes, project.assets.map((asset) => {
     if (asset.id !== scene.assetId) return asset
     return {
       ...asset,
@@ -205,20 +241,21 @@ export function attachVersion(
     }
     assets = [asset, ...project.assets]
   }
-  const scenes = project.scenes.map((candidate) => candidate.id !== sceneId ? candidate : {
+  const versionCount = assets.find((asset) => asset.id === assetId)?.takes?.length ?? 1
+  const scenes = project.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent({
     ...candidate,
     assetId,
     pendingGenerationId: null,
     lastError: null,
     status: candidate.status === 'regenerate' ? 'draft' as const : candidate.status,
-  })
+  }, `Version ${versionCount} generated`))
   return touched(project, scenes, assets)
 }
 
 export function markGenerationStarted(project: Project, sceneId: string, generationId: string): Project {
   findScene(project, sceneId)
   return touched(project, project.scenes.map((scene) =>
-    scene.id === sceneId ? { ...scene, pendingGenerationId: generationId, lastError: null } : scene,
+    scene.id === sceneId ? withEvent({ ...scene, pendingGenerationId: generationId, lastError: null }, 'Generation queued') : scene,
   ))
 }
 
@@ -226,7 +263,7 @@ export function markGenerationFailed(project: Project, sceneId: string, generati
   const scene = findScene(project, sceneId)
   if (scene.pendingGenerationId !== generationId) return project
   return touched(project, project.scenes.map((candidate) =>
-    candidate.id === sceneId ? { ...candidate, pendingGenerationId: null, lastError: error } : candidate,
+    candidate.id === sceneId ? withEvent({ ...candidate, pendingGenerationId: null, lastError: error }, `Generation failed: ${error}`) : candidate,
   ))
 }
 
@@ -420,15 +457,65 @@ export function buildStoryboardTimeline(project: Project): { project: Project; t
   const timeline = createDefaultTimeline(name)
 
   const assets: Asset[] = []
+  const placed: Scene[] = []
   const skipped: string[] = []
   for (const scene of project.scenes) {
     const asset = sceneAsset(project, scene)
-    if (asset) assets.push(asset)
-    else skipped.push(scene.title)
+    if (asset) {
+      assets.push(asset)
+      placed.push(scene)
+    } else {
+      skipped.push(scene.title)
+    }
   }
   if (assets.length === 0) throw new StoryboardError('No scene has a generated version yet. Generate scenes first.')
 
   const withTimeline: Project = { ...project, timelines: [...project.timelines, timeline], activeTimelineId: timeline.id }
   const state = insertAssetsToTimeline(createInitialEditorState(getEditorModel(withTimeline)), { assets, trackIndex: 0, startTime: 0 })
-  return { project: updatedProject(withTimeline, state.editorModel), timelineId: timeline.id, skipped }
+  const model = withSceneTransitions(state.editorModel, timeline.id, placed, project.storyboard.fadeOut)
+  return { project: updatedProject(withTimeline, model), timelineId: timeline.id, skipped }
+}
+
+/** Seconds a storyboard transition lasts on the timeline. */
+export const SCENE_TRANSITION_SECONDS = 0.5
+
+const EDITOR_FADE: Record<'fade-black' | 'fade-white', 'fade-to-black' | 'fade-to-white'> = {
+  'fade-black': 'fade-to-black',
+  'fade-white': 'fade-to-white',
+}
+
+/**
+ * Set the picture clips' transitions from each scene's ``transition`` (how it starts after the previous
+ * scene): a dissolve or a fade joins the two clips; the first scene can fade in; ``fadeOut`` fades the
+ * last one out to black. ``placed`` are the scenes in the timeline, in order, one picture clip each.
+ */
+function withSceneTransitions(model: EditorModel, timelineId: string, placed: Scene[], fadeOut: boolean): EditorModel {
+  return {
+    ...model,
+    timelines: model.timelines.map((timeline) => {
+      if (timeline.id !== timelineId) return timeline
+      const pictures = timeline.clips
+        .filter((clip) => clip.trackIndex === 0 && clip.type !== 'audio')
+        .sort((a, b) => a.startTime - b.startTime)
+      const changes = new Map<string, Partial<TimelineClip>>()
+      const set = (clipId: string, patch: Partial<TimelineClip>) => changes.set(clipId, { ...changes.get(clipId), ...patch })
+      pictures.forEach((clip, index) => {
+        const transition = placed[index]?.transition ?? 'cut'
+        if (transition === 'cut') return
+        const previous = pictures[index - 1]
+        if (transition === 'dissolve') {
+          if (!previous) return // nothing to dissolve from: the film simply starts
+          set(previous.id, { transitionOut: { type: 'dissolve', duration: SCENE_TRANSITION_SECONDS } })
+          set(clip.id, { transitionIn: { type: 'dissolve', duration: SCENE_TRANSITION_SECONDS } })
+          return
+        }
+        const fade = { type: EDITOR_FADE[transition], duration: SCENE_TRANSITION_SECONDS }
+        if (previous) set(previous.id, { transitionOut: fade })
+        set(clip.id, { transitionIn: fade })
+      })
+      const last = pictures.at(-1)
+      if (fadeOut && last) set(last.id, { transitionOut: { type: 'fade-to-black', duration: SCENE_TRANSITION_SECONDS } })
+      return { ...timeline, clips: timeline.clips.map((clip) => ({ ...clip, ...changes.get(clip.id) })) }
+    }),
+  }
 }

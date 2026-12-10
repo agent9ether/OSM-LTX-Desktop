@@ -48,7 +48,7 @@ export const effectTypeValues = [
 export const effectMaskShapeValues = ['rectangle', 'ellipse'] as const
 export const letterboxAspectRatioValues = ['2.35:1', '2.39:1', '2.76:1', '1.85:1', '4:3', 'custom'] as const
 export const viewTypeValues = ['home', 'project'] as const
-export const projectTabValues = ['storyboard', 'ingredients', 'gen-space', 'video-editor'] as const
+export const projectTabValues = ['storyboard', 'ingredients', 'review', 'gen-space', 'video-editor'] as const
 
 export const transitionTypeSchema = z.enum(transitionTypeValues)
 export const viewTypeSchema = z.enum(viewTypeValues)
@@ -394,6 +394,36 @@ export const ingredientSchema = z.object({
   updatedAt: z.number(),
 })
 
+// OSM: Review. Notes on a scene (optionally at a time in its current version), a review verdict per
+// generated version, an audit log of what happened to the scene, and how it starts (cut, dissolve or
+// fade from the previous scene).
+export const sceneCommentSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  author: z.string().default('You'),
+  // Seconds into the scene's current version, when the comment is about a moment.
+  at: z.number().nullable().default(null),
+  resolved: z.boolean().default(false),
+  createdAt: z.number(),
+})
+
+export const versionVerdictValues = ['draft', 'in-review', 'approved', 'rejected'] as const
+
+export const versionReviewSchema = z.object({
+  // The version's video file (stable while takes are added or reordered).
+  path: z.string(),
+  verdict: z.enum(versionVerdictValues).default('draft'),
+  note: z.string().default(''),
+  updatedAt: z.number(),
+})
+
+export const sceneEventSchema = z.object({
+  at: z.number(),
+  text: z.string(),
+})
+
+export const sceneTransitionValues = ['cut', 'dissolve', 'fade-black', 'fade-white'] as const
+
 export const sceneSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -411,10 +441,18 @@ export const sceneSchema = z.object({
   ingredientIds: z.array(z.string()).default([]),
   // Generate from this ingredient's main image (image-to-video). Null = text-to-video.
   startFrameIngredientId: z.string().nullable().default(null),
+  comments: z.array(sceneCommentSchema).default([]),
+  versionReviews: z.array(versionReviewSchema).default([]),
+  // Newest last; capped (see review-model.ts).
+  events: z.array(sceneEventSchema).default([]),
+  // How this scene starts after the previous one; for the first scene, a fade from black or white.
+  transition: z.enum(sceneTransitionValues).default('cut'),
   createdAt: z.number(),
 })
 
 export const storyboardSettingsSchema = z.object({
+  // Fade the last scene out to black in Open in Timeline.
+  fadeOut: z.boolean().default(false),
   resolution: z.string().default('540p'),
   aspectRatio: z.string().default('16:9'),
   fps: z.number().default(24),
@@ -490,6 +528,10 @@ export type StoryboardSettings = z.infer<typeof storyboardSettingsSchema>
 export type Ingredient = z.infer<typeof ingredientSchema>
 export type IngredientType = z.infer<typeof ingredientSchema.shape.type>
 export type IngredientImage = z.infer<typeof ingredientImageSchema>
+export type SceneComment = z.infer<typeof sceneCommentSchema>
+export type VersionReview = z.infer<typeof versionReviewSchema>
+export type VersionVerdict = z.infer<typeof versionReviewSchema.shape.verdict>
+export type SceneTransition = z.infer<typeof sceneSchema.shape.transition>
 
 export function createAssetBinId(): string {
   return `bin-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`

@@ -391,6 +391,7 @@ def _register_storyboard_tools(
         return await run(lambda backend: editor.command(backend, "storyboard_to_timeline", project_id=project_id))
 
     _register_ingredient_tools(mcp, run)
+    _register_review_tools(mcp, run)
 
 
 IngredientId = Annotated[str, Field(description="An ingredient id from get_project's ingredients.")]
@@ -492,6 +493,80 @@ def _register_ingredient_tools(
             )
         )
 
+
+
+Verdict = Literal["draft", "in-review", "approved", "rejected"]
+Transition = Literal["cut", "dissolve", "fade-black", "fade-white"]
+
+
+def _register_review_tools(
+    mcp: FastMCP, run: Callable[[Callable[[OsmBackend], JsonDict]], Awaitable[JsonDict]]
+) -> None:
+    """Review: comments, version verdicts and transitions of storyboard scenes. get_project lists each
+    scene's comments, version_reviews, transition, start/end in the cut and recent_history."""
+
+    @mcp.tool()
+    async def add_scene_comment(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        text: str,
+        at: Annotated[
+            float | None, Field(ge=0, description="Seconds into the scene's current version the note is about.")
+        ] = None,
+        author: Annotated[str | None, Field(description='Shown as the author. Defaults to "Agent".')] = None,
+    ) -> dict[str, object]:
+        """Leave a review note on a scene. Returns its comment_id."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "add_scene_comment", project_id=project_id, scene_id=scene_id, text=text, at=at, author=author
+            )
+        )
+
+    @mcp.tool()
+    async def resolve_scene_comment(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        comment_id: str,
+        resolved: Annotated[bool, Field(description="False reopens the comment.")] = True,
+    ) -> dict[str, object]:
+        """Mark a scene comment resolved (or reopen it)."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "resolve_scene_comment", project_id=project_id, scene_id=scene_id,
+                comment_id=comment_id, resolved=resolved,
+            )
+        )
+
+    @mcp.tool()
+    async def set_version_verdict(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        version: Annotated[int, Field(ge=1, description="Version number, 1 = the first generated.")],
+        verdict: Verdict,
+        note: Annotated[str | None, Field(description="What changed or what is wrong. Omit to keep the note.")] = None,
+    ) -> dict[str, object]:
+        """Record a review verdict on one version of a scene (it does not change which version is current)."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "set_version_verdict", project_id=project_id, scene_id=scene_id,
+                version=version, verdict=verdict, note=note,
+            )
+        )
+
+    @mcp.tool()
+    async def set_scene_transition(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        transition: Annotated[
+            Transition, Field(description="How the scene starts after the previous one; on scene 1 a fade fades in.")
+        ],
+    ) -> dict[str, object]:
+        """Set how a scene starts. storyboard_to_timeline applies it to the timeline clips."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "set_scene_transition", project_id=project_id, scene_id=scene_id, transition=transition
+            )
+        )
 
 def main() -> None:
     build_server().run("stdio")
