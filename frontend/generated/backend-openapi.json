@@ -292,6 +292,17 @@
             ],
             "title": "Budgetmode"
           },
+          "comfyuiUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfyuiurl"
+          },
           "diffusionStageCacheEnabled": {
             "anyOf": [
               {
@@ -423,6 +434,32 @@
               }
             ],
             "title": "Neversplitintoparts"
+          },
+          "openjutsuDescriber": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "small"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openjutsudescriber"
+          },
+          "openjutsuUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openjutsuurl"
           },
           "promptCacheSize": {
             "anyOf": [
@@ -1520,6 +1557,96 @@
         "title": "CatalogDownloadStartResponse",
         "type": "object"
       },
+      "CharacterSwapFailureResponse": {
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "title": "CharacterSwapFailureResponse",
+        "type": "object"
+      },
+      "CharacterSwapInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "character": {
+            "$ref": "#/components/schemas/InputAssetRef"
+          },
+          "video": {
+            "$ref": "#/components/schemas/InputAssetRef"
+          }
+        },
+        "required": [
+          "video",
+          "character"
+        ],
+        "title": "CharacterSwapInputs",
+        "type": "object"
+      },
+      "CharacterSwapParams": {
+        "additionalProperties": false,
+        "description": "The main person of the video becomes the character in the photo; scene, camera and sound stay.",
+        "properties": {
+          "keepLipSync": {
+            "default": true,
+            "title": "Keeplipsync",
+            "type": "boolean"
+          },
+          "lengthSeconds": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Lengthseconds",
+            "type": "number"
+          },
+          "resolution": {
+            "default": "736p",
+            "enum": [
+              "480p",
+              "576p",
+              "736p",
+              "768p",
+              "1080p"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Role",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "startSeconds": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Startseconds",
+            "type": "number"
+          }
+        },
+        "title": "CharacterSwapParams",
+        "type": "object"
+      },
       "CheckModelAccessRequest": {
         "properties": {
           "cp_ids": {
@@ -1880,6 +2007,29 @@
           "inputs"
         ],
         "title": "CreateAudioToVideoRequest",
+        "type": "object"
+      },
+      "CreateCharacterSwapRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/CharacterSwapInputs"
+          },
+          "params": {
+            "$ref": "#/components/schemas/CharacterSwapParams"
+          }
+        },
+        "required": [
+          "params",
+          "inputs"
+        ],
+        "title": "CreateCharacterSwapRequest",
         "type": "object"
       },
       "CreateCustomLoraRequest": {
@@ -4129,7 +4279,8 @@
               "add_scene_comment",
               "resolve_scene_comment",
               "set_version_verdict",
-              "set_scene_transition"
+              "set_scene_transition",
+              "swap_scene_character"
             ],
             "title": "Op",
             "type": "string"
@@ -4255,7 +4406,8 @@
               "add_scene_comment",
               "resolve_scene_comment",
               "set_version_verdict",
-              "set_scene_transition"
+              "set_scene_transition",
+              "swap_scene_character"
             ],
             "title": "Op",
             "type": "string"
@@ -12313,6 +12465,35 @@
         "title": "MpsMemoryResponse",
         "type": "object"
       },
+      "OpenJutsuStatusResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "reachable"
+        ],
+        "title": "OpenJutsuStatusResponse",
+        "type": "object"
+      },
       "OutpaintPads": {
         "description": "Per-edge pixels to add around the source video (extend-only, so all ≥ 0).\n\nThe +100% cap (each ≤ the source's axis size) needs the source dimensions, so it's enforced\nin `_outpaint_canvas`, not here.",
         "properties": {
@@ -13192,6 +13373,11 @@
             "title": "Budgetmode",
             "type": "string"
           },
+          "comfyuiUrl": {
+            "default": "http://127.0.0.1:8188",
+            "title": "Comfyuiurl",
+            "type": "string"
+          },
           "diffusionStageCacheEnabled": {
             "default": false,
             "title": "Diffusionstagecacheenabled",
@@ -13251,6 +13437,20 @@
             "default": false,
             "title": "Neversplitintoparts",
             "type": "boolean"
+          },
+          "openjutsuDescriber": {
+            "default": "default",
+            "enum": [
+              "default",
+              "small"
+            ],
+            "title": "Openjutsudescriber",
+            "type": "string"
+          },
+          "openjutsuUrl": {
+            "default": "http://127.0.0.1:5190",
+            "title": "Openjutsuurl",
+            "type": "string"
           },
           "promptCacheSize": {
             "default": 100,
@@ -17521,6 +17721,58 @@
         ]
       }
     },
+    "/api/generations/character-swap": {
+      "post": {
+        "description": "OSM: swap the main person of a video for a character, on the user's OpenJutsu app.",
+        "operationId": "route_create_character_swap_api_generations_character_swap_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCharacterSwapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Create Character Swap",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
     "/api/generations/custom-lora": {
       "post": {
         "operationId": "route_create_custom_lora_api_generations_custom_lora_post",
@@ -20229,6 +20481,101 @@
         "summary": "Route Text Encoder Recommendation",
         "tags": [
           "models"
+        ]
+      }
+    },
+    "/api/openjutsu/failures/{generation_id}": {
+      "get": {
+        "description": "Why a Character Swap failed, in OpenJutsu's words.",
+        "operationId": "route_character_swap_failure_api_openjutsu_failures__generation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "generation_id",
+            "required": true,
+            "schema": {
+              "title": "Generation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterSwapFailureResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Character Swap Failure",
+        "tags": [
+          "openjutsu"
+        ]
+      }
+    },
+    "/api/openjutsu/status": {
+      "get": {
+        "description": "Whether OpenJutsu answers at the address in Settings and has the H3 model.",
+        "operationId": "route_openjutsu_status_api_openjutsu_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenJutsuStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Openjutsu Status",
+        "tags": [
+          "openjutsu"
         ]
       }
     },

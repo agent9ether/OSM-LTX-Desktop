@@ -131,6 +131,20 @@ export const FIRST_CLASS_HOME_FEATURES = [
       typeLabel: "Extend Video",
     },
   },
+  {
+    // OSM: runs on the user's local OpenJutsu app (backend services/openjutsu).
+    id: "character-swap",
+    path: paths.characterSwap,
+    title: "Character Swap",
+    description: "Replace the main person in a video with a character from a photo.",
+    fetcherTool: undefined,
+    listing: {
+      blurb:
+        "Give a video and a photo of a character. The main person in the video becomes your character, while the scene, camera, motion and sound stay. Runs on your local OpenJutsu app (ComfyUI and MiniMax H3).",
+      categories: "Post production",
+      typeLabel: "Character Swap",
+    },
+  },
   ...IC_LORA_HOME_FEATURES,
 ] as const satisfies readonly (HomeFeatureDefinitionShape & {
   readonly listing: HomeFeatureListing;
@@ -170,6 +184,7 @@ const HOME_FEATURE_SECTION_DEFINITIONS = [
     featureIds: [
       "retake",
       "extend",
+      "character-swap",
       ...IC_LORA_RECIPES.filter((recipe) => recipe.section === "post-production").map(
         (recipe) => recipe.id,
       ),

@@ -19,6 +19,7 @@ import {
   type SceneStatus,
 } from '../../types/project-model'
 import { queueSceneGeneration } from './scene-generation'
+import { queueSceneCharacterSwap, swappableCharacters } from './scene-swap'
 import {
   INGREDIENT_TYPE_LABEL,
   linkIngredient,
@@ -172,6 +173,18 @@ export function Storyboard({ project }: { project: Project }) {
     }
     setBusy(false)
     if (failures.length) setMessage(failures.join(' '))
+  }
+
+  // OSM: Character Swap of the scene's current version (scene-swap.ts).
+  const swapCharacter = async (sceneId: string, ingredientId: string) => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      await queueSceneCharacterSwap({ setProject }, project.id, sceneId, ingredientId)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+    setBusy(false)
   }
 
   const openInTimeline = () => {
@@ -469,6 +482,20 @@ export function Storyboard({ project }: { project: Project }) {
             }
             return 'Generates text-to-video. Link ingredients with images to keep their look.'
           })()}</p>
+          {swappableCharacters(project, selected).length ? (
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Swap character</span>
+              <select className={styles.select} value="" aria-label="Swap the person in this scene's video for a character"
+                disabled={busy || !selectedTake || selected.pendingGenerationId !== null}
+                onChange={(event) => { if (event.target.value) void swapCharacter(selected.id, event.target.value) }}>
+                <option value="">{selectedTake ? 'Swap the person for…' : 'Generate a version first'}</option>
+                {swappableCharacters(project, selected).map((ingredient) => (
+                  <option key={ingredient.id} value={ingredient.id}>{ingredient.name}</option>
+                ))}
+              </select>
+              <span className={styles.muted}>Replaces the main person in the current version through OpenJutsu. The result is the next version.</span>
+            </label>
+          ) : null}
 
           <div className={styles.versions}>
             <span className={styles.fieldLabel}>Versions ({versions.length})</span>

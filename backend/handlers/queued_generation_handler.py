@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from api_types import (
+    CreateCharacterSwapRequest,
     CreateCustomLoraRequest,
     CreateIcLoraRecipeRequest,
     CreateIcLoraSheetRequest,
@@ -120,6 +121,7 @@ from services.generation_queue.orphans import (
     forget_in,
 )
 from services.generation_queue.registry import ExecutorRegistry
+from services.features.video.character_swap import FEATURE as CHARACTER_SWAP_FEATURE
 from services.features.video import (
     AUDIO_TO_VIDEO_FEATURE,
     EXTEND_FEATURE,
@@ -682,6 +684,38 @@ class QueuedGenerationHandler:
             generation_id=generation_id,
             risk=risk,
             pass_shape=pass_shape,
+        )
+
+    def create_character_swap(
+        self,
+        req: CreateCharacterSwapRequest,
+        *,
+        analytics_client: AnalyticsClient | None = None,
+        analytics_requested_by: AnalyticsRequestedBy | None = None,
+        generation_id: str | None = None,
+    ) -> Generation:
+        """OSM: queue a Character Swap. It runs on the local lane, so it waits for OSM's own jobs."""
+        video = self._require_asset(req.inputs.video.assetId, slot="video", kind="video")
+        self._require_image_asset(req.inputs.character.assetId, slot="character")
+        if video.metadata.mediaType == "video" and req.params.lengthSeconds > 0:
+            source_seconds = video.metadata.metadata.durationMs / 1000
+            if req.params.startSeconds + req.params.lengthSeconds > source_seconds + 0.1:
+                raise HTTPError(
+                    422,
+                    "The part to swap runs past the end of the video.",
+                    code="INVALID_GENERATION_SPEC",
+                )
+        spec: dict[str, JsonValue] = {
+            "params": req.params.model_dump(mode="json"),
+            "inputs": req.inputs.model_dump(mode="json"),
+        }
+        return self._enqueue_generation(
+            CHARACTER_SWAP_FEATURE,
+            spec,
+            contract_version=req.contract_version,
+            analytics_client=analytics_client,
+            analytics_requested_by=analytics_requested_by,
+            generation_id=generation_id,
         )
 
     def create_retake(

@@ -148,6 +148,22 @@ version's real length) and `recent_history`.
 A verdict belongs to its version's video, so it stays put when versions are added or the current
 one changes. `storyboard_to_timeline` turns transitions into timeline clip transitions (0.5 s):
 a dissolve joins two clips, a fade covers both edges, a fade on scene 1 fades in, and the
-storyboard's "Fade out at the end" fades the last clip out. The app's MP4 export does not render
-clip transitions yet (they show in the editor preview and in XML exports). Every change is also
-written to the scene's history (newest 200 kept).
+storyboard's "Fade out at the end" fades the last clip out. The editor preview, MP4 export and XML
+exports all show these transitions. Every change is also written to the scene's history (newest
+200 kept).
+
+## Character Swap tools
+
+Character Swap replaces the main person in a video with a character from one photo. The scene,
+camera, motion and sound stay. It runs on the user's local [OpenJutsu](https://github.com/D3voz/openjutsu)
+app (ComfyUI and MiniMax H3). Set its address in Settings > GPU > Character Swap (default
+`http://127.0.0.1:5190`). Before each swap OSM frees its own GPU memory, because OpenJutsu's
+ComfyUI uses the same cards. OSM's own generations wait in the queue until the swap ends. A 6 s
+clip takes about 6–13 minutes at 480p, and longer at higher sizes.
+
+| Tool | What it does |
+|---|---|
+| `swap_character` | Swaps the main person in `video_path` for the character in `character_path`. Optional: `role` (who they are), `resolution` (`480p`–`1080p`, default `736p`), a part (`start_seconds`, `length_seconds` of 2 or more; 0 is the whole video), `keep_lip_sync`, `seed`. Returns the job; follow it with `wait_for_generation` |
+| `swap_scene_character` | Swaps the main person in a scene's current version for one of the scene's character ingredients (its main image). The result becomes the scene's next version on its own. Needs the app window open |
+
+`swap_character` checks that OpenJutsu answers first and queues nothing if it does not.

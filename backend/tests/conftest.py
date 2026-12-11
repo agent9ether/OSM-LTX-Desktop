@@ -9,6 +9,7 @@ import pytest
 import torch
 
 from app_factory import create_app
+from services.features.video.character_swap import CharacterSwapExecutor
 from app_handler import ServiceBundle
 from api_types import (
     AudioToVideoParams,
@@ -179,6 +180,7 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
         text_encoder=fake_services.text_encoder,
         task_runner=fake_services.task_runner,
         url_downloader=fake_services.url_downloader,
+        openjutsu_client=fake_services.openjutsu_client,
         ltx_api_client=fake_services.ltx_api_client,
         zit_api_client=fake_services.zit_api_client,
         fast_video_pipeline_class=type(fake_services.fast_video_pipeline),
@@ -213,6 +215,15 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
             "keyframes": KeyframesExecutor(_UnusedReservedVideoGenerator(), store),
             "retake": FakeGenerationExecutor(feature="retake"),
             "extend": FakeGenerationExecutor(feature="extend"),
+            # The real executor (its validation is the spec models), on the fake OpenJutsu.
+            "character-swap": CharacterSwapExecutor(
+                store,
+                client=lambda: fake_services.openjutsu_client,
+                base_url=lambda: "http://127.0.0.1:5190",
+                free_gpu=lambda: None,
+                comfyui_url=lambda: "http://127.0.0.1:8188",
+                pick_seed=lambda seed: 0 if seed is None else seed,
+            ),
         },
     )
 

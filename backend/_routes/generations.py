@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Path, Query
 
 from api_types import (
+    CreateCharacterSwapRequest,
     CreateAudioToVideoRequest,
     CreateCustomLoraRequest,
     IcLoraRecipeCreate,
@@ -199,6 +200,20 @@ def route_create_audio_to_video(
     req: CreateAudioToVideoRequest, handler: AppHandler = Depends(get_state_service)
 ) -> Generation:
     return handler.queued_generations.create_audio_to_video(
+        req, analytics_client="desktop"
+    )
+
+
+@router.post(
+    "/generations/character-swap",
+    response_model=Generation,
+    tags=["generations"],
+)
+def route_create_character_swap(
+    req: CreateCharacterSwapRequest, handler: AppHandler = Depends(get_state_service)
+) -> Generation:
+    """OSM: swap the main person of a video for a character, on the user's OpenJutsu app."""
+    return handler.queued_generations.create_character_swap(
         req, analytics_client="desktop"
     )
 

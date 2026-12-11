@@ -114,7 +114,7 @@ describe('home feature registry', () => {
     const icLoraIds = IC_LORA_RECIPES.map((recipe) => recipe.id)
     assert.deepEqual(
       HOME_FEATURES.map((feature) => feature.id),
-      ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'retake', 'extend', ...icLoraIds, ...recipeIds, 'custom-lora'],
+      ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'retake', 'extend', 'character-swap', ...icLoraIds, ...recipeIds, 'custom-lora'],
     )
     assert.ok(isHomeFeatureId('cozy-felt'))
     assert.ok(isHomeFeatureId('dolly-in'))
@@ -157,6 +157,7 @@ describe('home feature sections', () => {
           [
             'retake',
             'extend',
+            'character-swap',
             'day-to-night',
             'deblur',
             'colorization',

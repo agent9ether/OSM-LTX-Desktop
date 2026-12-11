@@ -279,6 +279,7 @@ EditorOp = Literal[
     "resolve_scene_comment",
     "set_version_verdict",
     "set_scene_transition",
+    "swap_scene_character",
 ]
 
 
@@ -2759,6 +2760,62 @@ class CreateAudioToVideoRequest(BaseModel):
     params: CreateAudioToVideoParams
     inputs: AudioToVideoInputs
     contract_version: int = Field(default=1, ge=1)
+
+
+# OSM: Character Swap runs on the user's local OpenJutsu app (services/openjutsu). These are
+# OpenJutsu's Simple-mode output sizes.
+CharacterSwapResolution: TypeAlias = Literal["480p", "576p", "736p", "768p", "1080p"]
+# OpenJutsu's shortest part of a video to swap (MIN_SECTION_SECONDS in its lib/simple.ts).
+CHARACTER_SWAP_MIN_PART_SECONDS = 2.0
+CHARACTER_SWAP_MAX_SEED = 0xFFFFFFFF
+
+
+class CharacterSwapParams(BaseModel):
+    """The main person of the video becomes the character in the photo; scene, camera and sound stay."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    # Optional: who the character is or how they act, e.g. "a lioness in a purple fur coat".
+    role: str = Field(default="", max_length=200)
+    resolution: CharacterSwapResolution = "736p"
+    seed: int | None = Field(default=None, ge=0, le=CHARACTER_SWAP_MAX_SEED)
+    # The part of the video to swap. A length of 0 swaps the whole video.
+    startSeconds: float = Field(default=0, ge=0)
+    lengthSeconds: float = Field(default=0, ge=0)
+    # Off asks H3 not to follow the source's mouth movement.
+    keepLipSync: bool = True
+
+    @model_validator(mode="after")
+    def _require_part_length(self) -> "CharacterSwapParams":
+        if 0 < self.lengthSeconds < CHARACTER_SWAP_MIN_PART_SECONDS:
+            raise ValueError(f"the part to swap must be at least {CHARACTER_SWAP_MIN_PART_SECONDS:g} s long")
+        return self
+
+
+class CharacterSwapInputs(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    video: InputAssetRef
+    character: InputAssetRef
+
+
+class CreateCharacterSwapRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    params: CharacterSwapParams
+    inputs: CharacterSwapInputs
+    contract_version: int = Field(default=1, ge=1)
+
+
+class CharacterSwapFailureResponse(BaseModel):
+    # OpenJutsu's reason a swap failed. None when unknown (not failed, or the app restarted).
+    message: str | None = None
+
+
+class OpenJutsuStatusResponse(BaseModel):
+    url: str
+    reachable: bool
+    # Why it is not usable, fit to show. None when reachable.
+    error: str | None = None
 
 
 # Longest selection one Home/Remote retake regenerates, at every resolution.

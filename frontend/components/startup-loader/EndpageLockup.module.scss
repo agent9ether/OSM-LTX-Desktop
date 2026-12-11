@@ -22,11 +22,13 @@
   color: var(--window-fg, var(--semantic-fg-primary));
 }
 
-// Kept inside the progress bar's offset (it sits ~72px below centre).
+// The progress bar sits 54px below centre (StartupLoader .progressSlot: spacing-4xl + sm), so
+// the wordmark is raised until its tagline ends above the bar.
 .lockup {
   display: flex;
   align-items: center;
   height: 112px;
+  transform: translateY(-30px);
 }
 
 .words {

@@ -31,6 +31,8 @@ CameraMotion = Literal[
     "none", "static", "focus_shift", "dolly_in", "dolly_out", "dolly_left", "dolly_right", "jib_up", "jib_down"
 ]
 VideoModel = Literal["ltx-2.5-fast", "ltx-2.3-fast"]
+# OSM: Character Swap (OpenJutsu Simple mode) output sizes.
+SwapResolution = Literal["480p", "576p", "736p", "768p", "1080p"]
 
 
 def _max_wait_seconds() -> float:
@@ -153,6 +155,38 @@ def build_server(data_dir: Path | None = None) -> FastMCP:
     async def cancel_generation(generation_id: str) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
         """Cancel a queued or running job."""
         return await run(lambda backend: tools.cancel_generation(backend, generation_id))
+
+    @mcp.tool()
+    async def swap_character(  # pyright: ignore[reportUnusedFunction]
+        video_path: Annotated[str, Field(description="Absolute path of the source video.")],
+        character_path: Annotated[str, Field(description="Absolute path of a photo of the character.")],
+        role: Annotated[
+            str, Field(max_length=200, description="Optional: who the character is, e.g. 'a lioness in a purple fur coat'.")
+        ] = "",
+        resolution: SwapResolution = "736p",
+        start_seconds: Annotated[float, Field(ge=0, description="Start of the part to swap.")] = 0,
+        length_seconds: Annotated[
+            float, Field(ge=0, description="Length of the part to swap (at least 2). 0 swaps the whole video.")
+        ] = 0,
+        keep_lip_sync: Annotated[bool, Field(description="Follow the source's mouth movement.")] = True,
+        seed: int | None = None,
+    ) -> dict[str, object]:
+        """Replace the main person in a video with a character from a photo; the scene, camera and sound stay.
+        Runs on the user's OpenJutsu app (ComfyUI + MiniMax H3), about 6-13 minutes per 6 s at 480p and longer
+        at higher sizes. Returns the job; follow it with wait_for_generation."""
+        return await run(
+            lambda backend: tools.swap_character(
+                backend,
+                video_path=video_path,
+                character_path=character_path,
+                role=role,
+                resolution=resolution,
+                start_seconds=start_seconds,
+                length_seconds=length_seconds,
+                keep_lip_sync=keep_lip_sync,
+                seed=seed,
+            )
+        )
 
     _register_editor_tools(mcp, run)
     return mcp
@@ -369,6 +403,23 @@ def _register_storyboard_tools(
         wait_for_generation(generation_id), then get_project."""
         return await run(
             lambda backend: editor.command(backend, "generate_scene", project_id=project_id, scene_id=scene_id)
+        )
+
+    @mcp.tool()
+    async def swap_scene_character(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        ingredient_id: Annotated[
+            str, Field(description="A character ingredient linked to the scene, with a main image (get_project).")
+        ],
+    ) -> dict[str, object]:
+        """Replace the main person in the scene's current version with a character ingredient, through the
+        user's OpenJutsu app. The result becomes the scene's next version on its own; follow it with
+        wait_for_generation(generation_id), then get_project. Takes several minutes."""
+        return await run(
+            lambda backend: editor.command(
+                backend, "swap_scene_character", project_id=project_id, scene_id=scene_id, ingredient_id=ingredient_id
+            )
         )
 
     @mcp.tool()

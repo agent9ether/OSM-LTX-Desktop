@@ -182,6 +182,11 @@ export const HOME_FEATURE_MEDIA: Record<GalleryHomeFeatureId, HomeFeatureMedia> 
     previewUrl: videoGuideDiscoverPreviewUrl,
     posterUrl: videoGuideDiscoverPosterUrl,
   },
+  // OSM: Video Guide's example (a person turned into a lioness) shows a swap too.
+  'character-swap': {
+    previewUrl: videoGuideDiscoverPreviewUrl,
+    posterUrl: videoGuideDiscoverPosterUrl,
+  },
   ...({
     'cozy-felt': {
       previewUrl: cozyFeltDiscoverPreviewUrl,

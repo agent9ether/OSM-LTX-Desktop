@@ -126,6 +126,41 @@ def generate_video(
     return summarize(_as_dict(created, "generation"))
 
 
+def swap_character(
+    backend: OsmBackend,
+    *,
+    video_path: str,
+    character_path: str,
+    role: str = "",
+    resolution: str = "736p",
+    start_seconds: float = 0,
+    length_seconds: float = 0,
+    keep_lip_sync: bool = True,
+    seed: int | None = None,
+) -> JsonDict:
+    """OSM: Character Swap on the user's OpenJutsu app. The main person of the video becomes the character."""
+    video = _existing_file(video_path, "video_path")
+    character = _existing_file(character_path, "character_path")
+    status = _as_dict(backend.get("/api/openjutsu/status"), "OpenJutsu status")
+    if status.get("reachable") is not True:
+        raise OsmError(f"Character Swap needs OpenJutsu: {status.get('error') or 'it is not reachable'}. Nothing was queued.")
+    params: JsonDict = {
+        "role": role,
+        "resolution": resolution,
+        "startSeconds": start_seconds,
+        "lengthSeconds": length_seconds,
+        "keepLipSync": keep_lip_sync,
+    }
+    if seed is not None:
+        params["seed"] = seed
+    inputs: JsonDict = {
+        "video": {"assetId": _import_asset(backend, video)},
+        "character": {"assetId": _import_asset(backend, character)},
+    }
+    created = backend.post("/api/generations/character-swap", {"params": params, "inputs": inputs})
+    return summarize(_as_dict(created, "generation"))
+
+
 def generate_image(
     backend: OsmBackend,
     *,

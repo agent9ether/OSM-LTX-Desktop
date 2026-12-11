@@ -28,6 +28,7 @@ import { AboutSettingsSection } from "./settings/AboutSettingsSection";
 import { AssistantSettingsSection } from "./settings/AssistantSettingsSection";
 import { CudaPerformanceSection } from "./settings/CudaPerformanceSection";
 import { GpuMonitorSection } from "./settings/GpuMonitorSection";
+import { OpenJutsuSettingsSection } from "./settings/OpenJutsuSettingsSection";
 import { EnhanceSettingsSection } from "./settings/EnhanceSettingsSection";
 import { LegacyTextEncodingSection } from "./settings/LegacyTextEncodingSection";
 import { AssetsFolderSection } from "./settings/AssetsFolderSection";
@@ -880,6 +881,7 @@ export function SettingsScreen({
           {showSection("gpu") && (
             <SettingsAnchorSection title="GPU">
               <GpuMonitorSection active={active} />
+              <OpenJutsuSettingsSection />
             </SettingsAnchorSection>
           )}
 

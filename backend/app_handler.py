@@ -69,6 +69,8 @@ from services.interfaces import (
     VideoProcessor,
 )
 from services.url_downloader import UrlDownloader
+from services.openjutsu.openjutsu_client import OpenJutsuClient
+from handlers.openjutsu_handler import OpenJutsuHandler
 from services.analytics import AnalyticsService, QueuedEnhancement
 from services.lora_catalog import LoraCatalogProvider
 from services.store import Store
@@ -81,6 +83,8 @@ from services.generation_queue.lane_slots import CountingLaneSlot
 from services.generation_queue.lanes import FAL_LANE_SPEC, LOCAL_LANE_SPEC, LaneRegistry, LaneSpec
 from services.generation_queue.runner import QueueRunner
 from services.generation_queue.sessions import LocalJobSession
+from services.features.video.character_swap import FEATURE as CHARACTER_SWAP_FEATURE, CharacterSwapExecutor
+from services.features.video.job_common import resolve_generation_seed
 from services.features.video import (
     AUDIO_TO_VIDEO_FEATURE,
     CUSTOM_LORA_FEATURE,
@@ -150,8 +154,11 @@ class AppHandler:
         assistant_provider: AssistantProvider | None = None,
         assistant_models: LocalAssistantModels | None = None,
         url_downloader: UrlDownloader | None = None,
+        openjutsu_client: OpenJutsuClient | None = None,
     ) -> None:
         self.config = config
+        # OSM: Character Swap. None (tests without the fake) reports Character Swap as unavailable.
+        self.openjutsu_client = openjutsu_client
 
         # Exposed for tests and diagnostics.
         self.http = http
@@ -320,6 +327,9 @@ class AppHandler:
         )
 
         self.editor_bridge = EditorBridgeHandler()
+        self.openjutsu = OpenJutsuHandler(
+            openjutsu_client, base_url=lambda: self.settings.get_settings_snapshot().openjutsu_url
+        )
         self.gguf_models = GgufModelsHandler(
             state=self.state,
             lock=self._lock,
@@ -442,6 +452,16 @@ class AppHandler:
                 self.generation,
                 self.prompt_enhancement,
                 default_nag_scale=lambda: self.settings.get_settings_snapshot().nag_scale,
+            )
+            executors[CHARACTER_SWAP_FEATURE] = CharacterSwapExecutor(
+                self._queued_asset_resolver,
+                client=lambda: self.openjutsu_client,
+                base_url=lambda: self.settings.get_settings_snapshot().openjutsu_url,
+                free_gpu=self.pipelines.evict_resident_pipeline,
+                comfyui_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
+                describer=lambda: self.settings.get_settings_snapshot().openjutsu_describer,
+                pick_seed=resolve_generation_seed,
+                on_failure=lambda generation_id, message: self.openjutsu.record_failure(generation_id, message),
             )
             executors[EXTEND_FEATURE] = ExtendExecutor(
                 self.pipelines,
@@ -674,6 +694,8 @@ class ServiceBundle:
     assistant_models: LocalAssistantModels | None = None
     # None leaves URL import off. The real bundle supplies the downloader.
     url_downloader: UrlDownloader | None = None
+    # None leaves Character Swap unavailable. The real bundle supplies the client.
+    openjutsu_client: OpenJutsuClient | None = None
 
 
 def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
@@ -694,6 +716,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
     from services.pose_processor_pipeline.dw_pose_pipeline import DWPosePipeline
     from services.task_runner.threading_runner import ThreadingRunner
     from services.url_downloader.url_downloader_impl import UrlDownloaderImpl
+    from services.openjutsu.openjutsu_client_impl import OpenJutsuClientImpl
     from services.text_encoder.ltx_text_encoder import LTXTextEncoder
     from services.video_processor.video_processor_impl import VideoProcessorImpl
     from services.lora_catalog import FileLoraCatalogProvider
@@ -727,6 +750,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
         prompt_enhancer_pipeline_class=LtxPromptEnhancerPipeline,
         store=open_store(config.app_data_dir, config.assets_dir),
         url_downloader=UrlDownloaderImpl(),
+        openjutsu_client=OpenJutsuClientImpl(),
     )
 
 
@@ -775,4 +799,5 @@ def build_initial_state(
         assistant_provider=bundle.assistant_provider,
         assistant_models=bundle.assistant_models,
         url_downloader=bundle.url_downloader,
+        openjutsu_client=bundle.openjutsu_client,
     )

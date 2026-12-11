@@ -55,3 +55,21 @@
 .split {
   margin-bottom: 12px;
 }
+
+// OSM: the OpenJutsu address field (OpenJutsuSettingsSection).
+.urlRow {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.urlInput {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--semantic-fg-primary);
+  background: var(--semantic-bg-secondary);
+  border: 1px solid var(--semantic-bg-separator-primary);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+}

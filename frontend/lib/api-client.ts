@@ -810,6 +810,13 @@ export function createApiClient(fetchImpl: BackendFetch) {
     },
     createAudioToVideo: makeEndpointClient(fetchImpl, '/api/generations/audio-to-video', 'post'),
     createRetake: makeEndpointClient(fetchImpl, '/api/generations/retake', 'post'),
+    // OSM: Character Swap on the user's OpenJutsu app.
+    createCharacterSwap: makeEndpointClient(fetchImpl, '/api/generations/character-swap', 'post'),
+    getOpenJutsuStatus: makeEndpointClient(fetchImpl, '/api/openjutsu/status', 'get'),
+    getCharacterSwapFailure(generationId: string): Promise<EndpointResult<'/api/openjutsu/failures/{generation_id}', 'get'>> {
+      return requestEndpointResult(fetchImpl, '/api/openjutsu/failures/{generation_id}', 'get', [] as const,
+        undefined, `/api/openjutsu/failures/${encodeURIComponent(generationId)}`)
+    },
     createIcLoraRecipe(
       recipeId: string,
       body: JsonBodyFor<'/api/generations/ic-lora-recipes/{recipe_id}', 'post'>,

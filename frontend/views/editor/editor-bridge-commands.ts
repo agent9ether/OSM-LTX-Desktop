@@ -409,6 +409,15 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       saveProject(projects, projectId, (project) => setSceneTransition(project, args.string('scene_id'), transition))
       return { transition }
     }
+    case 'swap_scene_character': {
+      // OSM: Character Swap of the scene's current version through OpenJutsu (scene-swap.ts).
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      requireProject(projectId)
+      const { queueSceneCharacterSwap } = await import('../storyboard/scene-swap')
+      const generationId = await queueSceneCharacterSwap(projects, projectId, sceneId, args.string('ingredient_id'))
+      return { scene_id: sceneId, generation_id: generationId }
+    }
     case 'add_ingredient': {
       const projectId = args.string('project_id')
       requireProject(projectId)

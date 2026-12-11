@@ -14,6 +14,13 @@ from inference.fast_video_pipeline.nag_config import DEFAULT_SCALE as DEFAULT_NA
 RemoteExposure = Literal["off", "lan"]
 DashboardRange = Literal["7d", "30d", "all"]
 MAX_GENERATION_SEED = 2_147_483_647
+# OSM: the address OpenJutsu's start script serves on (services/openjutsu).
+DEFAULT_OPENJUTSU_URL = "http://127.0.0.1:5190"
+# OSM: the ComfyUI behind OpenJutsu; OSM asks it to free VRAM after each swap.
+DEFAULT_COMFYUI_URL = "http://127.0.0.1:8188"
+# OSM: which visual describer OpenJutsu runs. "default" is OpenJutsu's own (Qwen3-VL 8B, which it
+# sends to a remote PC when its remote describer is on); "small" is Qwen3-VL 4B on this PC.
+OpenJutsuDescriber = Literal["default", "small"]
 AssistantProviderName = Literal["gemini", "local"]
 
 
@@ -154,6 +161,10 @@ class AppSettings(SettingsBaseModel):
     # OSM: Settings > GPU. Put the text encoder and decoders on a second big card (inference.helper_gpu).
     # Off runs everything on one card and leaves the other free for other programs.
     use_helper_gpu: bool = True
+    # OSM: Character Swap. Where the user's OpenJutsu app listens (services/openjutsu).
+    openjutsu_url: str = Field(default=DEFAULT_OPENJUTSU_URL, max_length=200)
+    comfyui_url: str = Field(default=DEFAULT_COMFYUI_URL, max_length=200)
+    openjutsu_describer: OpenJutsuDescriber = "default"
     # None = platform default (Mac on, CUDA/Linux off). An explicit bool is a user override.
     use_conv_vae: bool | None = None
     nag_scale: float = DEFAULT_NAG_SCALE
@@ -275,6 +286,9 @@ class SettingsResponse(SettingsBaseModel):
     active_ltx_model_id: LTXLocalModelId | None = None
     ltx_transformer_path: str = ""
     use_helper_gpu: bool = True
+    openjutsu_url: str = DEFAULT_OPENJUTSU_URL
+    comfyui_url: str = DEFAULT_COMFYUI_URL
+    openjutsu_describer: OpenJutsuDescriber = "default"
     use_conv_vae: bool = False
     nag_scale: float = DEFAULT_NAG_SCALE
     show_nag_strength_controls: bool = False

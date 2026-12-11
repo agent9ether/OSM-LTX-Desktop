@@ -50,6 +50,12 @@ export interface AppSettings {
   useConvVae: boolean
   // OSM: Settings > GPU "Use the second GPU" (two-GPU split).
   useHelperGpu: boolean
+  // OSM: Character Swap. Where the user's OpenJutsu app listens.
+  openjutsuUrl: string
+  // The ComfyUI behind OpenJutsu; OSM asks it to free VRAM after each swap.
+  comfyuiUrl: string
+  // Which visual describer OpenJutsu runs: its own (8B, remote when set up) or Qwen3-VL 4B here.
+  openjutsuDescriber: 'default' | 'small'
   nagScale: number
   /** Show the per-run NAG strength row under the negative prompt (Desktop and paired devices). */
   showNagStrengthControls: boolean
@@ -84,6 +90,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   modelsDir: '',
   useConvVae: false,
   useHelperGpu: true,
+  openjutsuUrl: 'http://127.0.0.1:5190',
+  comfyuiUrl: 'http://127.0.0.1:8188',
+  openjutsuDescriber: 'default',
   nagScale: 11,
   showNagStrengthControls: false,
   remoteExposure: 'off',
@@ -172,6 +181,9 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     modelsDir: data.modelsDir ?? DEFAULT_APP_SETTINGS.modelsDir,
     useConvVae: data.useConvVae ?? DEFAULT_APP_SETTINGS.useConvVae,
     useHelperGpu: data.useHelperGpu ?? DEFAULT_APP_SETTINGS.useHelperGpu,
+    openjutsuUrl: data.openjutsuUrl ?? DEFAULT_APP_SETTINGS.openjutsuUrl,
+    comfyuiUrl: data.comfyuiUrl ?? DEFAULT_APP_SETTINGS.comfyuiUrl,
+    openjutsuDescriber: data.openjutsuDescriber === 'small' ? 'small' : DEFAULT_APP_SETTINGS.openjutsuDescriber,
     nagScale: data.nagScale ?? DEFAULT_APP_SETTINGS.nagScale,
     showNagStrengthControls:
       data.showNagStrengthControls ?? DEFAULT_APP_SETTINGS.showNagStrengthControls,

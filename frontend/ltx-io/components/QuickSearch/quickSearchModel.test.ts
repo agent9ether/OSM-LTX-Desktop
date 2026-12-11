@@ -49,6 +49,7 @@ describe("quickSearchModel", () => {
       [
         "retake",
         "extend",
+        "character-swap",
         ...IC_LORA_RECIPES.filter((recipe) => recipe.section === "post-production").map(
           (recipe) => recipe.id,
         ),
@@ -79,6 +80,7 @@ describe("quickSearchModel", () => {
     assert.deepEqual(idsOf("post-production"), [
       "retake",
       "extend",
+      "character-swap",
       ...IC_LORA_RECIPES.filter((recipe) => recipe.section === "post-production").map(
         (recipe) => recipe.id,
       ),

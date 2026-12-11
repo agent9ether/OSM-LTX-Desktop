@@ -945,6 +945,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/generations/character-swap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Create Character Swap
+         * @description OSM: swap the main person of a video for a character, on the user's OpenJutsu app.
+         */
+        post: operations["route_create_character_swap_api_generations_character_swap_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/generations/custom-lora": {
         parameters: {
             query?: never;
@@ -1840,6 +1860,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/openjutsu/failures/{generation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Character Swap Failure
+         * @description Why a Character Swap failed, in OpenJutsu's words.
+         */
+        get: operations["route_character_swap_failure_api_openjutsu_failures__generation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/openjutsu/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Openjutsu Status
+         * @description Whether OpenJutsu answers at the address in Settings and has the H3 model.
+         */
+        get: operations["route_openjutsu_status_api_openjutsu_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prompt-enhancer": {
         parameters: {
             query?: never;
@@ -2145,6 +2205,8 @@ export interface components {
             assistantProvider?: ("gemini" | "local") | null;
             /** Budgetmode */
             budgetMode?: ("brave" | "cautious") | null;
+            /** Comfyuiurl */
+            comfyuiUrl?: string | null;
             /** Diffusionstagecacheenabled */
             diffusionStageCacheEnabled?: boolean | null;
             /** Exploreautoenhanceprompts */
@@ -2169,6 +2231,10 @@ export interface components {
             nagScale?: number | null;
             /** Neversplitintoparts */
             neverSplitIntoParts?: boolean | null;
+            /** Openjutsudescriber */
+            openjutsuDescriber?: ("default" | "small") | null;
+            /** Openjutsuurl */
+            openjutsuUrl?: string | null;
             /** Promptcachesize */
             promptCacheSize?: number | null;
             /** Promptenhancerenabled */
@@ -2533,6 +2599,50 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** CharacterSwapFailureResponse */
+        CharacterSwapFailureResponse: {
+            /** Message */
+            message?: string | null;
+        };
+        /** CharacterSwapInputs */
+        CharacterSwapInputs: {
+            character: components["schemas"]["InputAssetRef"];
+            video: components["schemas"]["InputAssetRef"];
+        };
+        /**
+         * CharacterSwapParams
+         * @description The main person of the video becomes the character in the photo; scene, camera and sound stay.
+         */
+        CharacterSwapParams: {
+            /**
+             * Keeplipsync
+             * @default true
+             */
+            keepLipSync: boolean;
+            /**
+             * Lengthseconds
+             * @default 0
+             */
+            lengthSeconds: number;
+            /**
+             * Resolution
+             * @default 736p
+             * @enum {string}
+             */
+            resolution: "480p" | "576p" | "736p" | "768p" | "1080p";
+            /**
+             * Role
+             * @default
+             */
+            role: string;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Startseconds
+             * @default 0
+             */
+            startSeconds: number;
+        };
         /** CheckModelAccessRequest */
         CheckModelAccessRequest: {
             /** Cp Ids */
@@ -2666,6 +2776,16 @@ export interface components {
             contract_version: number;
             inputs: components["schemas"]["AudioToVideoInputs"];
             params: components["schemas"]["CreateAudioToVideoParams"];
+        };
+        /** CreateCharacterSwapRequest */
+        CreateCharacterSwapRequest: {
+            /**
+             * Contract Version
+             * @default 1
+             */
+            contract_version: number;
+            inputs: components["schemas"]["CharacterSwapInputs"];
+            params: components["schemas"]["CharacterSwapParams"];
         };
         /**
          * CreateCustomLoraRequest
@@ -3465,7 +3585,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "swap_scene_character";
         };
         /** EditorBridgePollRequest */
         EditorBridgePollRequest: {
@@ -3505,7 +3625,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "swap_scene_character";
         };
         /** EditorCommandResponse */
         EditorCommandResponse: {
@@ -6170,6 +6290,15 @@ export interface components {
             /** Recommended Max Mib */
             recommended_max_mib?: number | null;
         };
+        /** OpenJutsuStatusResponse */
+        OpenJutsuStatusResponse: {
+            /** Error */
+            error?: string | null;
+            /** Reachable */
+            reachable: boolean;
+            /** Url */
+            url: string;
+        };
         /**
          * OutpaintPads
          * @description Per-edge pixels to add around the source video (extend-only, so all ≥ 0).
@@ -6526,6 +6655,11 @@ export interface components {
              */
             budgetMode: "brave" | "cautious";
             /**
+             * Comfyuiurl
+             * @default http://127.0.0.1:8188
+             */
+            comfyuiUrl: string;
+            /**
              * Diffusionstagecacheenabled
              * @default false
              */
@@ -6585,6 +6719,17 @@ export interface components {
              * @default false
              */
             neverSplitIntoParts: boolean;
+            /**
+             * Openjutsudescriber
+             * @default default
+             * @enum {string}
+             */
+            openjutsuDescriber: "default" | "small";
+            /**
+             * Openjutsuurl
+             * @default http://127.0.0.1:5190
+             */
+            openjutsuUrl: string;
             /**
              * Promptcachesize
              * @default 100
@@ -9547,6 +9692,48 @@ export interface operations {
             };
         };
     };
+    route_create_character_swap_api_generations_character_swap_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCharacterSwapRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Generation"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
     route_create_custom_lora_api_generations_custom_lora_post: {
         parameters: {
             query?: never;
@@ -11681,6 +11868,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TextEncoderRecommendationResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_character_swap_failure_api_openjutsu_failures__generation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CharacterSwapFailureResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_openjutsu_status_api_openjutsu_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenJutsuStatusResponse"];
                 };
             };
             /** @description Client Error */

@@ -6,6 +6,8 @@ export const paths = {
   audioToVideo: '/audio-to-video',
   retake: '/retake',
   extend: '/extend',
+  // OSM: Character Swap on the user's OpenJutsu app.
+  characterSwap: '/character-swap',
   dayToNight: '/day-to-night',
   alphaGen: '/alpha-gen',
   deblur: '/deblur',

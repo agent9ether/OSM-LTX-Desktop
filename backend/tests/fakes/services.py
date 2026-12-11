@@ -39,6 +39,13 @@ from services.interfaces import VideoInfoPayload
 from services.ltx_api_client.ltx_api_client import LTXRetakeResult
 from services.prompt_enhancement.i2v_frames import SceneFrame, VideoRole
 from services.url_downloader import UrlDownloadError
+from services.openjutsu.openjutsu_client import (
+    OpenJutsuError,
+    OpenJutsuJob,
+    OpenJutsuModels,
+    OpenJutsuProgress,
+    OpenJutsuUpload,
+)
 from services.zit_api_client.zit_api_client import ZitQueuedImage
 from tests.fakes.assistant import FakeAssistantModels, FakeAssistantProvider
 from tests.fakes.fake_gpu_info import FakeGpuInfo
@@ -159,6 +166,77 @@ class FakeTaskRunner:
             self.errors.append(exc)
             if on_error is not None:
                 on_error(exc)
+
+
+H3_TEST_MODEL = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+H3_TEST_SPEED_LORA = "minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors"
+
+
+class FakeOpenJutsuClient:
+    """OpenJutsu for tests: records calls and answers from queued jobs."""
+
+    def __init__(self) -> None:
+        self.models = OpenJutsuModels(
+            models=(H3_TEST_MODEL,),
+            loras=(H3_TEST_SPEED_LORA,),
+            text_encoders=("qwen3vl_4b_fp8_scaled.safetensors",),
+        )
+        self.unreachable: str | None = None
+        self.submit_error: str | None = None
+        # get_job answers, in order. The last one repeats. By default the job finishes at once.
+        self.job_states: list[OpenJutsuJob | OpenJutsuError] = [
+            OpenJutsuJob(id="oj-1", status="succeeded", queue_position=None, error=None, video_url="/api/jobs/oj-1/outputs/v")
+        ]
+        self.submitted: list[tuple[tuple[tuple[str, str], ...], tuple[OpenJutsuUpload, ...]]] = []
+        self.cancelled: list[str] = []
+        self.freed: list[str] = []
+        self.downloaded: list[tuple[str, str]] = []
+        # Every call in order, to check what happened before what.
+        self.calls: list[str] = []
+
+    def list_models(self, base_url: str) -> OpenJutsuModels:
+        self.calls.append("list_models")
+        if self.unreachable is not None:
+            raise OpenJutsuError(self.unreachable)
+        return self.models
+
+    def submit_job(
+        self,
+        base_url: str,
+        fields: Sequence[tuple[str, str]],
+        files: Sequence[OpenJutsuUpload],
+    ) -> OpenJutsuJob:
+        self.calls.append("submit_job")
+        if self.submit_error is not None:
+            raise OpenJutsuError(self.submit_error)
+        self.submitted.append((tuple(fields), tuple(files)))
+        return OpenJutsuJob(id="oj-1", status="queued", queue_position=1, error=None, video_url=None)
+
+    def get_job(self, base_url: str, job_id: str) -> OpenJutsuJob:
+        self.calls.append("get_job")
+        # A swap that never stops polling fails fast here instead of filling memory with calls.
+        if self.calls.count("get_job") > 1000:
+            raise AssertionError("the swap kept polling OpenJutsu forever")
+        state = self.job_states.pop(0) if len(self.job_states) > 1 else self.job_states[0]
+        if isinstance(state, OpenJutsuError):
+            raise state
+        return state
+
+    def cancel_job(self, base_url: str, job_id: str) -> None:
+        self.calls.append("cancel_job")
+        self.cancelled.append(job_id)
+
+    def latest_progress(self, base_url: str, job_id: str) -> OpenJutsuProgress | None:
+        return None
+
+    def download(self, base_url: str, url: str, dest_path: str) -> None:
+        self.calls.append("download")
+        self.downloaded.append((url, dest_path))
+        Path(dest_path).write_bytes(b"swapped video")
+
+    def free_comfyui_memory(self, comfyui_url: str) -> None:
+        self.calls.append("free_comfyui_memory")
+        self.freed.append(comfyui_url)
 
 
 class FakeUrlDownloader:
@@ -1531,6 +1609,7 @@ class FakeServices:
     text_encoder: FakeTextEncoder = field(default_factory=FakeTextEncoder)
     task_runner: FakeTaskRunner = field(default_factory=FakeTaskRunner)
     url_downloader: FakeUrlDownloader = field(default_factory=FakeUrlDownloader)
+    openjutsu_client: FakeOpenJutsuClient = field(default_factory=FakeOpenJutsuClient)
     ltx_api_client: FakeLTXAPIClient = field(default_factory=FakeLTXAPIClient)
     zit_api_client: FakeZitAPIClient = field(default_factory=FakeZitAPIClient)
     fast_video_pipeline: FakeFastVideoPipeline = field(default_factory=FakeFastVideoPipeline)

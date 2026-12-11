@@ -24,8 +24,10 @@ function HostStub() {
 const registryKeysMatch: Expect<
   Equal<keyof HomeFeatureRegistry, HomeFeatureId>
 > = true;
+// OSM: Character Swap is Desktop only (it drives the OpenJutsu app on the desktop computer).
+type DesktopOnlyHomeFeatureId = "character-swap";
 const currentRemoteIdsMatch: Expect<
-  Equal<RemoteHomeFeatureId, HomeFeatureId>
+  Equal<RemoteHomeFeatureId, Exclude<HomeFeatureId, DesktopOnlyHomeFeatureId>>
 > = true;
 const registrySatisfiesHostEntries: Expect<
   HomeFeatureRegistry extends Record<HomeFeatureId, HomeFeatureHostEntry>
@@ -76,6 +78,7 @@ const optOutRegistry = {
   ...icLoraDesktopOnly,
   ...loraDesktopOnly,
   "custom-lora": { screen: HostStub, remote: false },
+  "character-swap": { screen: HostStub, remote: false },
 } as const satisfies Record<HomeFeatureId, HomeFeatureHostEntry>;
 
 const optOutOmitsDesktopOnly: Expect<
@@ -83,7 +86,7 @@ const optOutOmitsDesktopOnly: Expect<
 > = true;
 
 const productionRemoteCoversEveryFeature: Expect<
-  Equal<RemoteHomeFeatureIdOf<HomeFeatureRegistry>, HomeFeatureId>
+  Equal<RemoteHomeFeatureIdOf<HomeFeatureRegistry>, Exclude<HomeFeatureId, DesktopOnlyHomeFeatureId>>
 > = true;
 
 // @ts-expect-error Remote support must be explicit (`remote: true` or `remote: false`).
