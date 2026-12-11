@@ -1,5 +1,5 @@
-// Splash and install share this 90% box so the lockup, bar, and settled
-// frame all shrink together. Crop happens at the box, not the window.
+// Splash and install share this box so the lockup and the progress bar below
+// it stay centred together.
 .shell {
   position: absolute;
   top: 50%;
@@ -13,31 +13,79 @@
 .stage {
   position: absolute;
   inset: 0;
-  container-type: size;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
   /* Setup pins a light theme. The wordmark sits on the window glass, so it
      follows the outer theme instead of that pin. */
   color: var(--window-fg, var(--semantic-fg-primary));
 }
 
-// The artwork is 16:9; cover the shell so the intro close-up is cropped by the
-// 90% box. The nudge cancels the master's optical offset (the lockup sits 27 of
-// 3840 units right of frame centre), which reads as a mistake against the
-// centred progress bar below.
-.frame {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: max(100cqw, calc(100cqh * 16 / 9));
-  height: max(100cqh, calc(100cqw * 9 / 16));
-  transform: translate(calc(-50% - (100% * 27 / 3840)), -50%);
+// Kept inside the progress bar's offset (it sits ~72px below centre).
+.lockup {
+  display: flex;
+  align-items: center;
+  height: 112px;
+}
 
-  :global(svg) {
-    display: block;
+.words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+
+.osm {
+  font-family: "Segoe UI Black", "Arial Black", "Aeonik", sans-serif;
+  font-weight: 900;
+  font-size: 84px;
+  letter-spacing: 0.01em;
+  animation: wordIn 600ms 100ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+// "Open Source Media — Desktop", muted like the brand sheet.
+.desktop {
+  margin-top: 10px;
+  // Letter-spacing adds a gap after the last letter; pull it back so the
+  // line stays centred under OSM.
+  margin-right: -0.2em;
+  font-family: "Aeonik", "Segoe UI", sans-serif;
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
+  opacity: 0.62;
+  animation: desktopIn 700ms 450ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.paused,
+.paused * {
+  animation-play-state: paused !important;
+}
+
+.still,
+.still * {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .stage * {
+    animation: none !important;
   }
+}
 
-  :global(path) {
-    fill: currentColor;
+@keyframes wordIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+@keyframes desktopIn {
+  from {
+    opacity: 0;
+    letter-spacing: 0.45em;
   }
 }

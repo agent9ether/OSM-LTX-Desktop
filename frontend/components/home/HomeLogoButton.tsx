@@ -1,4 +1,4 @@
-import OsmLogo from "@/assets/home/icons/OSM-logo.svg?react";
+import markUrl from "@/assets/brand/osm-mark.png";
 import { paths } from "../../paths";
 import type { HomeSidebarActions } from "./home-sidebar-items";
 
@@ -19,7 +19,7 @@ export function HomeLogoButton({
       aria-label="Home"
       onClick={() => actions.goTo(paths.home, { clearActiveProject: true })}
     >
-      <OsmLogo className={logoClassName} title="OSM Desktop" />
+      <img className={logoClassName} src={markUrl} alt="OSM Desktop" draggable={false} />
     </button>
   );
 }
