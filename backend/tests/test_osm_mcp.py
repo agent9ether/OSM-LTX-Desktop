@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+import wave
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -23,6 +24,9 @@ from osm_mcp.connection import (
 )
 from runtime_config.model_download_specs import ALL_LTX_LOCAL_MODEL_IDS
 from services.sqlite_store import SqliteStore
+
+# 2 s at 24 fps is 48 frames; A2V floors that to the 8k+1 grid (inference/frame_math.py).
+A2V_TWO_SECONDS_FRAMES = 41
 
 
 @pytest.fixture
@@ -142,6 +146,95 @@ def test_generate_video_with_missing_image_file_fails_before_queueing_anything(
             image_path=str(image_file),
             end_image_path=str(tmp_path / "missing.png"),
         )
+    assert _store(test_state).list_generations() == []
+
+
+@pytest.fixture
+def voice_file(tmp_path: Path) -> Path:
+    """Two seconds of silent 16 kHz mono speech stand-in."""
+    path = tmp_path / "line.wav"
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(16000)
+        wav_file.writeframes(b"\x00\x00" * 32000)
+    return path
+
+
+def _asset_kind(backend: OsmBackend, ref: object) -> object:
+    asset_id = cast(dict[str, object], ref)["assetId"]
+    return cast(dict[str, object], backend.get(f"/api/assets/{asset_id}"))["media_kind"]
+
+
+def test_generate_video_with_audio_and_image_queues_audio_to_video_with_both_imported(
+    test_state: AppHandler, backend: OsmBackend, voice_file: Path, image_file: Path, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
+) -> None:
+    create_fake_model_files()
+    job = tools.generate_video(
+        backend,
+        prompt="she says the line",
+        image_path=str(image_file),
+        audio_path=str(voice_file),
+        resolution="540p",
+    )
+
+    stored = _store(test_state).get_generation(cast(str, job["id"]))
+    assert stored is not None
+    assert stored.feature == "audio-to-video"
+    inputs = cast(dict[str, object], stored.spec["inputs"])
+    assert _asset_kind(backend, inputs["audio"]) == "audio"
+    assert _asset_kind(backend, inputs["startFrame"]) == "image"
+    # The length follows the 2 s audio, not the tool's default duration of 5 s.
+    assert cast(dict[str, object], stored.spec["params"])["numFrames"] == A2V_TWO_SECONDS_FRAMES
+
+
+def test_generate_video_with_audio_and_prompt_only_queues_audio_to_video_at_16_9(
+    test_state: AppHandler, backend: OsmBackend, voice_file: Path, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
+) -> None:
+    create_fake_model_files()
+    job = tools.generate_video(backend, prompt="a man talks in a car", audio_path=str(voice_file), resolution="540p")
+
+    stored = _store(test_state).get_generation(cast(str, job["id"]))
+    assert stored is not None
+    assert stored.feature == "audio-to-video"
+    assert "startFrame" not in cast(dict[str, object], stored.spec["inputs"])
+    assert cast(dict[str, object], stored.spec["params"])["aspectRatio"] == "16:9"
+
+
+def test_generate_video_with_missing_audio_file_fails_before_queueing_anything(
+    test_state: AppHandler, backend: OsmBackend, image_file: Path, tmp_path: Path, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
+) -> None:
+    create_fake_model_files()
+    with pytest.raises(OsmError, match="audio_path .* does not exist"):
+        tools.generate_video(
+            backend, prompt="x", image_path=str(image_file), audio_path=str(tmp_path / "missing.wav")
+        )
+    assert _store(test_state).list_generations() == []
+    # The start image exists, so a bridge that imported before checking would have imported it.
+    assert _imported_images(test_state) == []
+
+
+def test_generate_video_refuses_audio_with_end_image_and_queues_nothing(
+    test_state: AppHandler, backend: OsmBackend, voice_file: Path, image_file: Path, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
+) -> None:
+    create_fake_model_files()
+    with pytest.raises(OsmError, match="audio_path cannot be combined with end_image_path"):
+        tools.generate_video(
+            backend,
+            prompt="x",
+            image_path=str(image_file),
+            end_image_path=str(image_file),
+            audio_path=str(voice_file),
+        )
+    assert _store(test_state).list_generations() == []
+
+
+def test_generate_video_refuses_audio_with_empty_prompt_and_no_image_and_queues_nothing(
+    test_state: AppHandler, backend: OsmBackend, voice_file: Path, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
+) -> None:
+    create_fake_model_files()
+    with pytest.raises(OsmError, match="needs a prompt or an image_path"):
+        tools.generate_video(backend, prompt="  ", audio_path=str(voice_file))
     assert _store(test_state).list_generations() == []
     assert _imported_images(test_state) == []
 

@@ -96,12 +96,29 @@ def generate_video(
     fps: int = 24,
     seed: int | None = None,
     camera_motion: str = "none",
+    audio_path: str | None = None,
 ) -> JsonDict:
     if end_image_path is not None and image_path is None:
         raise OsmError("end_image_path needs image_path too. Nothing was queued.")
+    if audio_path is not None and end_image_path is not None:
+        raise OsmError("audio_path cannot be combined with end_image_path. Nothing was queued.")
     # Check every file before touching the backend, so a typo queues nothing.
     start = _existing_file(image_path, "image_path") if image_path is not None else None
     end = _existing_file(end_image_path, "end_image_path") if end_image_path is not None else None
+    audio = _existing_file(audio_path, "audio_path") if audio_path is not None else None
+    if audio is not None:
+        return _generate_audio_to_video(
+            backend,
+            prompt=prompt,
+            audio=audio,
+            start=start,
+            model=model,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            fps=fps,
+            seed=seed,
+            camera_motion=camera_motion,
+        )
     params: JsonDict = {
         "prompt": prompt,
         "model": model or default_video_model(backend),
@@ -123,6 +140,40 @@ def generate_video(
         if end is not None:
             inputs["endFrame"] = {"assetId": _import_asset(backend, end)}
         created = backend.post("/api/generations/image-to-video", {"params": params, "inputs": inputs})
+    return summarize(_as_dict(created, "generation"))
+
+
+def _generate_audio_to_video(
+    backend: OsmBackend,
+    *,
+    prompt: str,
+    audio: str,
+    start: str | None,
+    model: str | None,
+    resolution: str,
+    aspect_ratio: str | None,
+    fps: int,
+    seed: int | None,
+    camera_motion: str,
+) -> JsonDict:
+    """OSM: audio-to-video. The clip runs as long as the audio and the picture follows it, so
+    a line made with a fixed voice keeps that voice and gets matching lips."""
+    if start is None and not prompt.strip():
+        raise OsmError("An audio-to-video job needs a prompt or an image_path. Nothing was queued.")
+    params: JsonDict = {
+        "prompt": prompt,
+        "model": model or default_video_model(backend),
+        "resolution": resolution,
+        "fps": fps,
+        "cameraMotion": camera_motion,
+        "aspectRatio": aspect_ratio or ("16:9" if start is None else "auto"),
+    }
+    if seed is not None:
+        params["seed"] = seed
+    inputs: JsonDict = {"audio": {"assetId": _import_asset(backend, audio)}}
+    if start is not None:
+        inputs["startFrame"] = {"assetId": _import_asset(backend, start)}
+    created = backend.post("/api/generations/audio-to-video", {"params": params, "inputs": inputs})
     return summarize(_as_dict(created, "generation"))
 
 

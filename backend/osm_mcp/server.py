@@ -96,6 +96,17 @@ def build_server(data_dir: Path | None = None) -> FastMCP:
         fps: Fps = 24,
         seed: int | None = None,
         camera_motion: CameraMotion = "none",
+        audio_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Absolute path of a speech or music file (wav, mp3...). Makes an audio-to-video "
+                    "job: the clip runs as long as the audio, keeps it as its sound, and the "
+                    "picture (lips included) follows it. duration is ignored; end_image_path is "
+                    "not allowed. Use it to keep a character's voice the same across clips."
+                )
+            ),
+        ] = None,
     ) -> dict[str, object]:
         """Queue a video. Returns the job; follow it with wait_for_generation."""
         return await run(
@@ -111,6 +122,7 @@ def build_server(data_dir: Path | None = None) -> FastMCP:
                 fps=fps,
                 seed=seed,
                 camera_motion=camera_motion,
+                audio_path=audio_path,
             )
         )
 

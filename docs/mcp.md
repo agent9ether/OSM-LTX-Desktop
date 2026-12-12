@@ -40,7 +40,7 @@ env = { PYTHONPATH = '<repo>\backend', OSM_DESKTOP_DATA_DIR = 'H:\OSM-Desktop-Da
 | Tool | What it does |
 |---|---|
 | `get_status` | Whether the app is running, GPU, installed and active video models, queue counts |
-| `generate_video` | Queues text-to-video, or image-to-video when `image_path` (and optional `end_image_path`) is given. Returns the job. |
+| `generate_video` | Queues text-to-video, or image-to-video when `image_path` (and optional `end_image_path`) is given. With `audio_path` it queues audio-to-video: the clip runs as long as the audio, keeps it as its sound and moves the lips to it, so a voice made elsewhere stays the same across clips. Returns the job. |
 | `generate_image` | Queues text-to-image |
 | `get_generation` | Status, live progress, error code, output file paths |
 | `wait_for_generation` | Waits for a job; on timeout returns the current status and leaves the job running |
