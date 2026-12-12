@@ -87,7 +87,7 @@ A project's Storyboard tab holds its scenes in order. `get_project` lists them u
 | Tool | What it does |
 |---|---|
 | `add_scene` | Adds a scene (title, prompt, dialog, shot notes, act, length, status), at the end or after another |
-| `update_scene` | Changes a scene's text, length or status (`draft`, `needs-edit`, `approved`, `regenerate`) |
+| `update_scene` | Changes a scene's text, length or status (`draft`, `needs-edit`, `approved`, `regenerate`); `asset_id` attaches an existing project video as its version without regenerating or changing timeline clips |
 | `move_scene` | Moves a scene to another position (1 = first) |
 | `generate_scene` | Queues a new version from the scene's prompt and dialog; returns its `generation_id` |
 | `set_scene_version` | Picks which generated version is current (1 = first) |

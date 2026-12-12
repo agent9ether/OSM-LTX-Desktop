@@ -38,6 +38,7 @@ import {
   sceneVersions,
   setCurrentVersion,
   updateScene,
+  withEvent,
   type SceneEdit,
 } from '../storyboard/storyboard-model'
 import { sceneStatusValues, type IngredientImage, type SceneStatus } from '../../types/project-model'
@@ -350,7 +351,34 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const projectId = args.string('project_id')
       const sceneId = args.string('scene_id')
       const title = args.optionalString('title')
-      saveProject(projects, projectId, (project) => updateScene(project, sceneId, { ...sceneEdit(args), ...(title ? { title } : {}) }))
+      const assetId = args.optionalString('asset_id')
+      saveProject(projects, projectId, (project) => {
+        const next = updateScene(project, sceneId, { ...sceneEdit(args), ...(title ? { title } : {}) })
+        if (assetId === undefined) return next
+        const asset = next.assets.find((candidate) => candidate.id === assetId)
+        if (!asset || asset.type !== 'video') throw new EditorBridgeError('asset_id must name an existing video asset in this project.')
+        const scene = next.scenes.find((candidate) => candidate.id === sceneId)!
+        if (scene.pendingGenerationId) throw new EditorBridgeError('Wait for this scene generation before attaching an existing video.')
+        if (scene.assetId && scene.assetId !== assetId) {
+          if (rawArgs.append_asset_version !== true) throw new EditorBridgeError('This scene already has another video asset; its versions were preserved.')
+          const existing = next.assets.find((candidate) => candidate.id === scene.assetId)!
+          if (sceneVersions(next, scene).some((version) => version.take.path === asset.path)) return next
+          const take = {
+            path: asset.path, bigThumbnailPath: asset.bigThumbnailPath, smallThumbnailPath: asset.smallThumbnailPath,
+            width: asset.width, height: asset.height, createdAt: asset.createdAt,
+          }
+          const takes = [...sceneVersions(next, scene).map((version) => version.take), take]
+          return {
+            ...next,
+            assets: next.assets.map((candidate) => candidate.id !== existing.id ? candidate : {
+              ...candidate, ...take, duration: asset.duration, takes, activeTakeIndex: takes.length - 1,
+            }),
+            scenes: next.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent(candidate, 'Edited video appended as a new version from Assets')),
+          }
+        }
+        if (scene.assetId === assetId) return next
+        return { ...next, scenes: next.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent({ ...candidate, assetId }, 'Existing video attached from project Assets')) }
+      })
       return { scene_id: sceneId }
     }
     case 'move_scene': {
@@ -373,7 +401,11 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       requireProject(projectId)
       // Loaded on use: the generation client is not needed for any other command.
       const { queueSceneGeneration } = await import('../storyboard/scene-generation')
-      const generationId = await queueSceneGeneration(projects, projectId, sceneId)
+      const startFramePath = args.optionalString('start_frame_path')
+      if (startFramePath && !IMAGE_EXTENSIONS.has(startFramePath.split('.').pop()?.toLowerCase() ?? '')) {
+        throw new EditorBridgeError('start_frame_path must name an image file.')
+      }
+      const generationId = await queueSceneGeneration(projects, projectId, sceneId, startFramePath)
       return { scene_id: sceneId, generation_id: generationId }
     }
     case 'add_scene_comment': {

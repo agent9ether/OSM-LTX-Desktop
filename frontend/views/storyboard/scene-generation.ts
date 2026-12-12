@@ -67,7 +67,7 @@ async function importImages(paths: string[]): Promise<string[]> {
 }
 
 /** Queue a scene's next version. Returns the generation id. */
-export async function queueSceneGeneration(projects: StoryboardProjects, projectId: string, sceneId: string): Promise<string> {
+export async function queueSceneGeneration(projects: StoryboardProjects, projectId: string, sceneId: string, startFramePath?: string): Promise<string> {
   const project = readProject(projectId)
   if (!project) throw new StoryboardError(`No project '${projectId}'.`)
   const scene = findScene(project, sceneId)
@@ -91,10 +91,11 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
     promptProvenance: 'typed',
   }
   let created
-  if (mode.kind === 'start-frame') {
-    // Image-to-video from the start-frame ingredient's main image. The frame keeps the storyboard's
+  const startImage = startFramePath ?? (mode.kind === 'start-frame' ? mode.image.path : undefined)
+  if (startImage) {
+    // Image-to-video from a supplied shot frame or the start-frame ingredient. The frame keeps the storyboard's
     // aspect ratio; the image is cropped to it.
-    const [assetId] = await importImages([mode.image.path])
+    const [assetId] = await importImages([startImage])
     created = await ApiClient.createImageToVideo({ contract_version: 1, params, inputs: { startFrame: { assetId } } })
   } else if (mode.kind === 'ingredients') {
     // The Ingredients IC-LoRA keeps each linked ingredient's look from its main image.

@@ -388,12 +388,13 @@ def _register_storyboard_tools(
         act: str | None = None,
         duration: SceneLength | None = None,
         status: SceneStatus | None = None,
+        asset_id: Annotated[str | None, Field(description="Attach an existing project video asset as this scene's version. Existing different versions are preserved.")] = None,
     ) -> dict[str, object]:
-        """Change a scene's text, length or review status. Omitted fields stay as they are."""
+        """Change a scene's text, length or review status, or attach an existing video asset. Omitted fields stay as they are."""
         return await run(
             lambda backend: editor.command(
                 backend, "update_scene", project_id=project_id, scene_id=scene_id, title=title, prompt=prompt,
-                dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status,
+                dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status, asset_id=asset_id,
             )
         )
 
