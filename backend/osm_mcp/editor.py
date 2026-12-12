@@ -5,6 +5,7 @@ The window must be open: editor projects live there, not in the backend.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import cast
 
 from osm_mcp.backend import OsmBackend, OsmError
@@ -61,3 +62,23 @@ def add_media(
     if not files:
         raise OsmError("Give paths, a generation_id, or both.")
     return command(backend, "add_media", project_id=project_id, paths=files, name=name)
+
+
+def generate_scene(backend: OsmBackend, project_id: str, scene_id: str, *, start_frame_path: str | None) -> JsonDict:
+    """Queue a scene's next version, optionally image-to-video from a given shot frame."""
+    if start_frame_path is not None:
+        frame = Path(start_frame_path).expanduser()
+        if not frame.is_file():
+            raise OsmError(f"start_frame_path {start_frame_path!r} does not exist or is not a file. Nothing was queued.")
+        start_frame_path = str(frame.resolve())
+    return command(backend, "generate_scene", project_id=project_id, scene_id=scene_id, start_frame_path=start_frame_path)
+
+
+def update_scene(
+    backend: OsmBackend, project_id: str, scene_id: str, *, append_asset_version: bool = False, **fields: object
+) -> JsonDict:
+    """Change a scene's fields; ``append_asset_version`` is only sent when set, so the editor refuses by default."""
+    return command(
+        backend, "update_scene", project_id=project_id, scene_id=scene_id,
+        append_asset_version=True if append_asset_version else None, **fields,
+    )

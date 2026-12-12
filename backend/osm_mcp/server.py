@@ -389,12 +389,21 @@ def _register_storyboard_tools(
         duration: SceneLength | None = None,
         status: SceneStatus | None = None,
         asset_id: Annotated[str | None, Field(description="Attach an existing project video asset as this scene's version. Existing different versions are preserved.")] = None,
+        append_asset_version: Annotated[
+            bool,
+            Field(
+                description=(
+                    "With asset_id, when the scene already has another video: add the asset as its newest "
+                    "version (it becomes current) instead of refusing."
+                )
+            ),
+        ] = False,
     ) -> dict[str, object]:
         """Change a scene's text, length or review status, or attach an existing video asset. Omitted fields stay as they are."""
         return await run(
-            lambda backend: editor.command(
-                backend, "update_scene", project_id=project_id, scene_id=scene_id, title=title, prompt=prompt,
-                dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status, asset_id=asset_id,
+            lambda backend: editor.update_scene(
+                backend, project_id, scene_id, title=title, prompt=prompt, dialog=dialog, shot_notes=shot_notes,
+                act=act, duration=duration, status=status, asset_id=asset_id, append_asset_version=append_asset_version,
             )
         )
 
@@ -410,12 +419,24 @@ def _register_storyboard_tools(
         )
 
     @mcp.tool()
-    async def generate_scene(project_id: ProjectId, scene_id: SceneId) -> dict[str, object]:  # pyright: ignore[reportUnusedFunction]
+    async def generate_scene(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        scene_id: SceneId,
+        start_frame_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Absolute path of an image to start the version from (image-to-video), instead of "
+                    "the scene's ingredients. Use a frame made at the shot's angle to hold a face."
+                )
+            ),
+        ] = None,
+    ) -> dict[str, object]:
         """Queue a new version of a scene from its prompt and dialog, at the storyboard's resolution and
         aspect ratio. When it finishes it becomes the scene's current version on its own; follow it with
         wait_for_generation(generation_id), then get_project."""
         return await run(
-            lambda backend: editor.command(backend, "generate_scene", project_id=project_id, scene_id=scene_id)
+            lambda backend: editor.generate_scene(backend, project_id, scene_id, start_frame_path=start_frame_path)
         )
 
     @mcp.tool()

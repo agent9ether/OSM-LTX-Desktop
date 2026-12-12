@@ -257,3 +257,98 @@ describe('runEditorCommand', () => {
     }
   })
 })
+
+describe('storyboard scene commands', () => {
+  const storyboard = () => import('../storyboard/storyboard-model.ts')
+  const projects = {
+    setProject: (id: string, next: Project) => { storage.writeProject(id, next) },
+    createProject: () => { throw new Error('not used') },
+  }
+
+  beforeEach(() => {
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value) },
+        removeItem: (key: string) => { store.delete(key) },
+        clear: () => store.clear(),
+      },
+    })
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} })
+  })
+
+  /** A saved project with one scene; ``sceneAsset`` is its current video, if any. */
+  async function savedSceneProject(sceneAsset: string | null = null): Promise<{ projectId: string; sceneId: string }> {
+    const { addScene, createScene } = await storyboard()
+    const scene = { ...createScene({ title: '24B' }), assetId: sceneAsset }
+    const project = addScene(
+      { ...makeProject(), assets: [...makeProject().assets, asset('frame', 'image')] },
+      scene,
+    )
+    storage.writeProject(project.id, project)
+    storage.writeProjectIds([project.id])
+    return { projectId: project.id, sceneId: scene.id }
+  }
+
+  async function versionPaths(projectId: string, sceneId: string): Promise<{ paths: string[]; current: string | null }> {
+    const { sceneVersions, currentVersion } = await storyboard()
+    const project = storage.readProject(projectId)
+    assert.ok(project)
+    const scene = project.scenes.find((candidate) => candidate.id === sceneId)
+    assert.ok(scene)
+    return {
+      paths: sceneVersions(project, scene).map((version) => version.take.path),
+      current: currentVersion(project, scene)?.path ?? null,
+    }
+  }
+
+  it('update_scene asset_id attaches a project video to a scene that has none', async () => {
+    // Bug: a clip made outside the storyboard cannot become the scene's version without regenerating.
+    const { projectId, sceneId } = await savedSceneProject()
+    await commands.runEditorCommand(projects, 'update_scene', { project_id: projectId, scene_id: sceneId, asset_id: 'shot-a' })
+    assert.deepEqual(await versionPaths(projectId, sceneId), { paths: ['C:/media/shot-a'], current: 'C:/media/shot-a' })
+  })
+
+  it('update_scene asset_id refuses an image or an unknown asset and changes nothing', async () => {
+    // Bug: a scene points at a picture or a missing asset and shows no playable version.
+    const { projectId, sceneId } = await savedSceneProject()
+    const before = storage.readProject(projectId)
+    for (const assetId of ['frame', 'no-such-asset']) {
+      await assert.rejects(
+        commands.runEditorCommand(projects, 'update_scene', { project_id: projectId, scene_id: sceneId, asset_id: assetId }),
+        /existing video asset/,
+      )
+    }
+    assert.deepEqual(storage.readProject(projectId), before)
+  })
+
+  it('update_scene asset_id on a scene with another video refuses unless appending, then adds one newest version', async () => {
+    // Bug: attaching a new take silently replaces the scene's earlier versions, or adds the same take twice.
+    const { projectId, sceneId } = await savedSceneProject('shot-a')
+    const attach = (extra: Record<string, unknown> = {}) =>
+      commands.runEditorCommand(projects, 'update_scene', { project_id: projectId, scene_id: sceneId, asset_id: 'shot-b', ...extra })
+
+    await assert.rejects(attach(), /already has another video asset/)
+    assert.deepEqual(await versionPaths(projectId, sceneId), { paths: ['C:/media/shot-a'], current: 'C:/media/shot-a' })
+
+    await attach({ append_asset_version: true })
+    const appended = { paths: ['C:/media/shot-a', 'C:/media/shot-b'], current: 'C:/media/shot-b' }
+    assert.deepEqual(await versionPaths(projectId, sceneId), appended)
+
+    await attach({ append_asset_version: true })
+    assert.deepEqual(await versionPaths(projectId, sceneId), appended)
+  })
+
+  it('generate_scene refuses a start_frame_path that is not an image', async () => {
+    // Bug: a video or text path reaches image-to-video and the job fails later in the queue.
+    const { projectId, sceneId } = await savedSceneProject()
+    await assert.rejects(
+      commands.runEditorCommand(projects, 'generate_scene', { project_id: projectId, scene_id: sceneId, start_frame_path: 'C:/media/shot-a.mp4' }),
+      /must name an image file/,
+    )
+    const project = storage.readProject(projectId)
+    assert.equal(project?.scenes[0].pendingGenerationId, null)
+  })
+})

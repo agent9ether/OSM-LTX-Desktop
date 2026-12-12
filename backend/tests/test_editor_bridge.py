@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -148,3 +149,50 @@ def test_add_media_from_a_generation_adds_its_outputs_and_refuses_an_unfinished_
     assert added["paths"] == outputs
     assert outputs and all(Path(path).is_file() for path in outputs)
     assert added["name"] == "waves on rocks"
+
+
+def _run_with_window(test_state: AppHandler, work: Callable[[OsmBackend], object]) -> list[dict[str, object]]:
+    """Run ``work`` against the app with an echoing window; return the commands the window received."""
+    received: list[dict[str, object]] = []
+    stop = threading.Event()
+    with TestClient(create_app(handler=test_state)) as client:
+        backend = OsmBackend(client, "http://testserver")
+        window = threading.Thread(target=_echoing_window, args=(backend, received, stop), daemon=True)
+        window.start()
+        try:
+            work(backend)
+        finally:
+            stop.set()
+            window.join(timeout=5)
+    return received
+
+
+def test_update_scene_sends_append_asset_version_only_when_asked(test_state: AppHandler) -> None:
+    """Bug: the append option never reaches the editor, or is always sent and silently stacks versions."""
+    received = _run_with_window(test_state, lambda backend: (
+        editor.update_scene(backend, "p-1", "s-1", asset_id="a-1"),
+        editor.update_scene(backend, "p-1", "s-1", asset_id="a-2", append_asset_version=True),
+    ))
+
+    args = [cast(dict[str, object], command["args"]) for command in received]
+    assert [command["op"] for command in received] == ["update_scene", "update_scene"]
+    assert "append_asset_version" not in args[0]
+    assert args[1]["append_asset_version"] is True and args[1]["asset_id"] == "a-2"
+
+
+def test_generate_scene_sends_the_start_frame_and_refuses_a_missing_one_before_the_window(
+    test_state: AppHandler, tmp_path: Path
+) -> None:
+    """Bug: a typo in the frame path reaches the editor and queues a job that fails later."""
+    frame = tmp_path / "24B_start.png"
+    frame.write_bytes(b"png")
+
+    def work(backend: OsmBackend) -> None:
+        with pytest.raises(OsmError, match="start_frame_path .* does not exist"):
+            editor.generate_scene(backend, "p-1", "s-1", start_frame_path=str(tmp_path / "missing.png"))
+        editor.generate_scene(backend, "p-1", "s-1", start_frame_path=str(frame))
+
+    received = _run_with_window(test_state, work)
+
+    assert len(received) == 1
+    assert cast(dict[str, object], received[0]["args"])["start_frame_path"] == str(frame.resolve())
