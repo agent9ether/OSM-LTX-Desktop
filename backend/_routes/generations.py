@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from api_types import (
     CreateCharacterSwapRequest,
+    CreateComfyImageRequest,
     CreateAudioToVideoRequest,
     CreateCustomLoraRequest,
     IcLoraRecipeCreate,
@@ -216,6 +217,18 @@ def route_create_character_swap(
     return handler.queued_generations.create_character_swap(
         req, analytics_client="desktop"
     )
+
+
+@router.post(
+    "/generations/comfy-image",
+    response_model=Generation,
+    tags=["generations"],
+)
+def route_create_comfy_image(
+    req: CreateComfyImageRequest, handler: AppHandler = Depends(get_state_service)
+) -> Generation:
+    """OSM: an image from one of the image models on the user's ComfyUI."""
+    return handler.queued_generations.create_comfy_image(req, analytics_client="desktop")
 
 
 @router.post(

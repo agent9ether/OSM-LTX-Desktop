@@ -187,6 +187,11 @@ export const HOME_FEATURE_MEDIA: Record<GalleryHomeFeatureId, HomeFeatureMedia> 
     previewUrl: videoGuideDiscoverPreviewUrl,
     posterUrl: videoGuideDiscoverPosterUrl,
   },
+  // OSM: no image-model clip of its own yet.
+  'image-studio': {
+    previewUrl: ltx25NorthernGlowVideoUrl,
+    posterUrl: ltx25NorthernGlowPosterUrl,
+  },
   ...({
     'cozy-felt': {
       previewUrl: cozyFeltDiscoverPreviewUrl,

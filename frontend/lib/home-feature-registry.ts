@@ -28,6 +28,7 @@ import { TextToVideoFeatureScreen } from "@/ltx-io/screens/Feature/TextToVideoFe
 import { FeatureChromeLayout } from "@/ltx-io/screens/Feature/chrome/FeatureChromeLayout";
 import { makeLoraRecipeScreen } from "../views/home/LoraRecipePage.tsx";
 import { CharacterSwapScreen } from "../views/home/CharacterSwapPage.tsx";
+import { ImageStudioScreen } from "../views/home/ImageStudioPage.tsx";
 
 const IC_LORA_RECIPE_REGISTRY = Object.fromEntries(
   IC_LORA_RECIPES.map((recipe) => [
@@ -81,6 +82,11 @@ export const HOME_FEATURE_REGISTRY = {
   // OSM: Desktop only; it drives the OpenJutsu app on this computer.
   "character-swap": {
     screen: CharacterSwapScreen,
+    remote: false,
+  },
+  // OSM: Desktop only; it drives the ComfyUI on this computer.
+  "image-studio": {
+    screen: ImageStudioScreen,
     remote: false,
   },
   ...IC_LORA_RECIPE_REGISTRY,

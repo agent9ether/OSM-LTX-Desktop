@@ -71,6 +71,9 @@ from services.interfaces import (
 from services.url_downloader import UrlDownloader
 from services.openjutsu.openjutsu_client import OpenJutsuClient
 from handlers.openjutsu_handler import OpenJutsuHandler
+from services.comfyui.comfyui_client import ComfyUIClient
+from handlers.image_studio_handler import ImageStudioHandler
+from services.features.image.comfy_image import FEATURE as COMFY_IMAGE_FEATURE, ComfyImageExecutor
 from services.analytics import AnalyticsService, QueuedEnhancement
 from services.lora_catalog import LoraCatalogProvider
 from services.store import Store
@@ -155,10 +158,13 @@ class AppHandler:
         assistant_models: LocalAssistantModels | None = None,
         url_downloader: UrlDownloader | None = None,
         openjutsu_client: OpenJutsuClient | None = None,
+        comfyui_client: ComfyUIClient | None = None,
     ) -> None:
         self.config = config
         # OSM: Character Swap. None (tests without the fake) reports Character Swap as unavailable.
         self.openjutsu_client = openjutsu_client
+        # OSM: the Images page's ComfyUI models. None (tests without the fake) reports them unavailable.
+        self.comfyui_client = comfyui_client
 
         # Exposed for tests and diagnostics.
         self.http = http
@@ -327,6 +333,11 @@ class AppHandler:
         )
 
         self.editor_bridge = EditorBridgeHandler()
+        self.image_studio = ImageStudioHandler(
+            comfyui_client,
+            comfyui_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
+            models_dir=lambda: resolve_models_dir(self.state, config),
+        )
         self.openjutsu = OpenJutsuHandler(
             openjutsu_client, base_url=lambda: self.settings.get_settings_snapshot().openjutsu_url
         )
@@ -462,6 +473,14 @@ class AppHandler:
                 describer=lambda: self.settings.get_settings_snapshot().openjutsu_describer,
                 pick_seed=resolve_generation_seed,
                 on_failure=lambda generation_id, message: self.openjutsu.record_failure(generation_id, message),
+            )
+            executors[COMFY_IMAGE_FEATURE] = ComfyImageExecutor(
+                self._queued_asset_resolver,
+                client=lambda: self.comfyui_client,
+                base_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
+                pick_seed=resolve_generation_seed,
+                free_gpu=self.pipelines.evict_resident_pipeline,
+                on_failure=lambda generation_id, message: self.image_studio.record_failure(generation_id, message),
             )
             executors[EXTEND_FEATURE] = ExtendExecutor(
                 self.pipelines,
@@ -696,6 +715,8 @@ class ServiceBundle:
     url_downloader: UrlDownloader | None = None
     # None leaves Character Swap unavailable. The real bundle supplies the client.
     openjutsu_client: OpenJutsuClient | None = None
+    # None leaves the Images page's ComfyUI models unavailable. The real bundle supplies the client.
+    comfyui_client: ComfyUIClient | None = None
 
 
 def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
@@ -717,6 +738,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
     from services.task_runner.threading_runner import ThreadingRunner
     from services.url_downloader.url_downloader_impl import UrlDownloaderImpl
     from services.openjutsu.openjutsu_client_impl import OpenJutsuClientImpl
+    from services.comfyui.comfyui_client_impl import ComfyUIClientImpl
     from services.text_encoder.ltx_text_encoder import LTXTextEncoder
     from services.video_processor.video_processor_impl import VideoProcessorImpl
     from services.lora_catalog import FileLoraCatalogProvider
@@ -751,6 +773,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
         store=open_store(config.app_data_dir, config.assets_dir),
         url_downloader=UrlDownloaderImpl(),
         openjutsu_client=OpenJutsuClientImpl(),
+        comfyui_client=ComfyUIClientImpl(),
     )
 
 
@@ -800,4 +823,5 @@ def build_initial_state(
         assistant_models=bundle.assistant_models,
         url_downloader=bundle.url_downloader,
         openjutsu_client=bundle.openjutsu_client,
+        comfyui_client=bundle.comfyui_client,
     )

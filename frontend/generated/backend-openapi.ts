@@ -965,6 +965,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/generations/comfy-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Create Comfy Image
+         * @description OSM: an image from one of the image models on the user's ComfyUI.
+         */
+        post: operations["route_create_comfy_image_api_generations_comfy_image_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/generations/custom-lora": {
         parameters: {
             query?: never;
@@ -1542,6 +1562,46 @@ export interface paths {
          * @description Mounted on both Desktop and Remote: the phone cannot read Settings.
          */
         get: operations["route_image_generation_status_api_image_generation_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-studio/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Image Studio Catalog
+         * @description The image models and LoRAs the Images page can use now.
+         */
+        get: operations["route_image_studio_catalog_api_image_studio_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-studio/failures/{generation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Image Studio Failure
+         * @description Why a ComfyUI image failed, in ComfyUI's words.
+         */
+        get: operations["route_image_studio_failure_api_image_studio_failures__generation_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2705,6 +2765,105 @@ export interface components {
             /** Windows */
             windows: number;
         };
+        /** ComfyImageFamilyDefaults */
+        ComfyImageFamilyDefaults: {
+            /** Cfg */
+            cfg: number;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            /** Height */
+            height: number;
+            /** Label */
+            label: string;
+            /**
+             * Referenceimages
+             * @enum {string}
+             */
+            referenceImages: "none" | "optional" | "required";
+            /** Steps */
+            steps: number;
+            /** Textencoder */
+            textEncoder: string | null;
+            /** Textencoders */
+            textEncoders: string[];
+            /** Usesnegativeprompt */
+            usesNegativePrompt: boolean;
+            /** Width */
+            width: number;
+        };
+        /** ComfyImageInputs */
+        ComfyImageInputs: {
+            /** References */
+            references?: components["schemas"]["InputAssetRef"][];
+        };
+        /** ComfyImageModelEntry */
+        ComfyImageModelEntry: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "diffusion_models" | "unet_gguf" | "checkpoints";
+        };
+        /** ComfyImageParams */
+        ComfyImageParams: {
+            /**
+             * Cfg
+             * @default 1
+             */
+            cfg: number;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            /**
+             * Height
+             * @default 1024
+             */
+            height: number;
+            /** Loras */
+            loras?: components["schemas"]["ImageLoraChoice"][];
+            /** Model */
+            model: string;
+            /**
+             * Negativeprompt
+             * @default
+             */
+            negativePrompt: string;
+            /** Prompt */
+            prompt: string;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "diffusion_models" | "unet_gguf" | "checkpoints";
+            /**
+             * Steps
+             * @default 4
+             */
+            steps: number;
+            /** Textencoder */
+            textEncoder?: string | null;
+            /**
+             * Width
+             * @default 1024
+             */
+            width: number;
+        };
         /**
          * CreateAudioToVideoParams
          * @description Public non-media A2V inputs; the server derives inference frames from audio.
@@ -2786,6 +2945,16 @@ export interface components {
             contract_version: number;
             inputs: components["schemas"]["CharacterSwapInputs"];
             params: components["schemas"]["CharacterSwapParams"];
+        };
+        /** CreateComfyImageRequest */
+        CreateComfyImageRequest: {
+            /**
+             * Contract Version
+             * @default 1
+             */
+            contract_version: number;
+            inputs?: components["schemas"]["ComfyImageInputs"];
+            params: components["schemas"]["ComfyImageParams"];
         };
         /**
          * CreateCustomLoraRequest
@@ -5425,6 +5594,19 @@ export interface components {
             /** Localblocker */
             localBlocker: ("FAL_API_KEY_NOT_CONFIGURED" | "LOCAL_GENERATION_UNSUPPORTED" | "IMAGE_MODEL_NOT_DOWNLOADED") | null;
         };
+        /**
+         * ImageLoraChoice
+         * @description One LoRA file by name, as its loader lists it, and how strongly it applies.
+         */
+        ImageLoraChoice: {
+            /** Name */
+            name: string;
+            /**
+             * Strength
+             * @default 1
+             */
+            strength: number;
+        };
         /** ImageMeta */
         ImageMeta: {
             /** Height */
@@ -5433,6 +5615,33 @@ export interface components {
             width: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ImageStudioCatalogResponse
+         * @description What the Images page can offer now. ComfyUI models need ComfyUI running.
+         */
+        ImageStudioCatalogResponse: {
+            /** Comfyloras */
+            comfyLoras: string[];
+            /** Comfyuierror */
+            comfyuiError?: string | null;
+            /** Comfyuireachable */
+            comfyuiReachable: boolean;
+            /** Comfyuiurl */
+            comfyuiUrl: string;
+            /** Families */
+            families: components["schemas"]["ComfyImageFamilyDefaults"][];
+            /** Models */
+            models: components["schemas"]["ComfyImageModelEntry"][];
+            /** Zimageloras */
+            zImageLoras: string[];
+            /** Zimagelorasdir */
+            zImageLorasDir: string;
+        };
+        /** ImageStudioFailureResponse */
+        ImageStudioFailureResponse: {
+            /** Message */
+            message?: string | null;
         };
         /** ImageToVideoInputs */
         ImageToVideoInputs: {
@@ -6889,6 +7098,8 @@ export interface components {
              * @default 1024
              */
             height: number;
+            /** Loras */
+            loras?: components["schemas"]["ImageLoraChoice"][];
             /** Prompt */
             prompt: string;
             /**
@@ -9734,6 +9945,48 @@ export interface operations {
             };
         };
     };
+    route_create_comfy_image_api_generations_comfy_image_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateComfyImageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Generation"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
     route_create_custom_lora_api_generations_custom_lora_post: {
         parameters: {
             query?: never;
@@ -11142,6 +11395,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImageGenerationStatusResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_image_studio_catalog_api_image_studio_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageStudioCatalogResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_image_studio_failure_api_image_studio_failures__generation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageStudioFailureResponse"];
                 };
             };
             /** @description Client Error */

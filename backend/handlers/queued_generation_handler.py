@@ -13,6 +13,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from api_types import (
     CreateCharacterSwapRequest,
+    CreateComfyImageRequest,
     CreateCustomLoraRequest,
     CreateIcLoraRecipeRequest,
     CreateIcLoraSheetRequest,
@@ -122,6 +123,7 @@ from services.generation_queue.orphans import (
 )
 from services.generation_queue.registry import ExecutorRegistry
 from services.features.video.character_swap import FEATURE as CHARACTER_SWAP_FEATURE
+from services.features.image.comfy_image import FAMILIES as COMFY_IMAGE_FAMILIES, FEATURE as COMFY_IMAGE_FEATURE
 from services.features.video import (
     AUDIO_TO_VIDEO_FEATURE,
     EXTEND_FEATURE,
@@ -711,6 +713,35 @@ class QueuedGenerationHandler:
         }
         return self._enqueue_generation(
             CHARACTER_SWAP_FEATURE,
+            spec,
+            contract_version=req.contract_version,
+            analytics_client=analytics_client,
+            analytics_requested_by=analytics_requested_by,
+            generation_id=generation_id,
+        )
+
+    def create_comfy_image(
+        self,
+        req: CreateComfyImageRequest,
+        *,
+        analytics_client: AnalyticsClient | None = None,
+        analytics_requested_by: AnalyticsRequestedBy | None = None,
+        generation_id: str | None = None,
+    ) -> Generation:
+        """OSM: queue an image on the user's ComfyUI. It runs on the local lane, so it waits for OSM's own jobs."""
+        for ref in req.inputs.references:
+            self._require_image_asset(ref.assetId, slot="reference")
+        needs = COMFY_IMAGE_FAMILIES[req.params.family].references
+        if needs == "required" and not req.inputs.references:
+            raise HTTPError(422, "This model edits an image: add the image to edit.", code="INVALID_GENERATION_SPEC")
+        if needs == "none" and req.inputs.references:
+            raise HTTPError(422, "This model does not take reference images.", code="INVALID_GENERATION_SPEC")
+        spec: dict[str, JsonValue] = {
+            "params": req.params.model_dump(mode="json"),
+            "inputs": req.inputs.model_dump(mode="json"),
+        }
+        return self._enqueue_generation(
+            COMFY_IMAGE_FEATURE,
             spec,
             contract_version=req.contract_version,
             analytics_client=analytics_client,

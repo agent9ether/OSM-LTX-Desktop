@@ -39,6 +39,7 @@ class ZitImageGenerationPipeline:
         self._device: str | None = None
         self._cpu_offload_active = False
         self._img2img: Any = None
+        self._loras: tuple[tuple[str, float], ...] = ()
         self.pipeline = ZImagePipeline.from_pretrained(  # type: ignore[reportUnknownMemberType]
             model_path,
             torch_dtype=torch.bfloat16,
@@ -149,6 +150,36 @@ class ZitImageGenerationPipeline:
             callback_on_step_end=diffusers_step_callback,
         )
         return self._normalize_output(output)
+
+    def set_loras(self, loras: Sequence[tuple[str, float]]) -> None:
+        """OSM: load the LoRA files (path, strength) for the next runs. Empty removes them all.
+
+        A set that matches the loaded one only updates the strengths, so a run of images with
+        the same LoRAs reads each file once.
+        """
+        wanted = tuple(loras)
+        pipeline = cast(Any, self.pipeline)
+        if tuple(path for path, _ in wanted) != tuple(path for path, _ in self._loras):
+            if self._loras:
+                pipeline.unload_lora_weights()
+                self._loras = ()
+            try:
+                for index, (path, _) in enumerate(wanted):
+                    pipeline.load_lora_weights(path, adapter_name=f"osm_lora_{index}")
+            except Exception:
+                # A LoRA that does not fit Z-Image fails part way; drop the ones that loaded.
+                pipeline.unload_lora_weights()
+                raise
+            # img2img wraps the same transformer, but rebuild it so it never keeps old adapters.
+            self._img2img = None
+        if wanted:
+            pipeline.set_adapters(
+                [f"osm_lora_{index}" for index in range(len(wanted))],
+                adapter_weights=[strength for _, strength in wanted],
+            )
+        self._loras = wanted
+        if wanted:
+            logger.info("ZIT LoRAs: %s", ", ".join(f"{path}@{strength:g}" for path, strength in wanted))
 
     def to(self, device: str) -> None:
         runtime_device = get_device_type(device)

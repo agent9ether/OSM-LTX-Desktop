@@ -101,6 +101,9 @@ def resolve_text_to_image_params(
     retry after the settings change keeps the provider the user chose.
     """
     provider = params.provider or status.defaultProvider
+    if provider == "fal" and params.loras:
+        # OSM: LoRAs load into the local Z-Image only.
+        raise HTTPError(422, "LoRAs work with the local Z-Image only.", code="INVALID_GENERATION_SPEC")
     blocker = status.localBlocker if provider == "local" else status.falBlocker
     if blocker is not None:
         raise _refusal(blocker)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -46,6 +46,7 @@ from services.openjutsu.openjutsu_client import (
     OpenJutsuProgress,
     OpenJutsuUpload,
 )
+from services.comfyui.comfyui_client import ComfyOutputImage, ComfyRun, ComfyUIError
 from services.zit_api_client.zit_api_client import ZitQueuedImage
 from tests.fakes.assistant import FakeAssistantModels, FakeAssistantProvider
 from tests.fakes.fake_gpu_info import FakeGpuInfo
@@ -1181,6 +1182,10 @@ class FakeImageGenerationPipeline:
         self.step_delay_s = 0.0
         self.steps_completed = 0
         self.entered_inference = threading.Event()
+        self.loras: tuple[tuple[str, float], ...] = ()
+
+    def set_loras(self, loras: Sequence[tuple[str, float]]) -> None:
+        self.loras = tuple(loras)
 
     def generate(self, **kwargs: Any) -> FakeZitOutput:
         self.generate_calls.append(kwargs)
@@ -1596,6 +1601,57 @@ class FakeTextEncoder:
         return None
 
 
+class FakeComfyUIClient:
+    """ComfyUI for the Images page in tests: records calls and answers from queued runs."""
+
+    def __init__(self) -> None:
+        self.folders: dict[str, tuple[str, ...]] = {}
+        self.unreachable: str | None = None
+        # get_run answers, in order. The last one repeats. By default the prompt finishes at once.
+        self.runs: list[ComfyRun | ComfyUIError] = [
+            ComfyRun(state="succeeded", images=(ComfyOutputImage("OSM_image_00001_.png", "OSM", "output"),))
+        ]
+        self.uploaded: list[str] = []
+        self.submitted: list[Mapping[str, object]] = []
+        self.cancelled: list[str] = []
+        self.downloaded: list[tuple[ComfyOutputImage, str]] = []
+        self.calls: list[str] = []
+
+    def list_models(self, base_url: str, folder: str) -> tuple[str, ...]:
+        if self.unreachable is not None:
+            raise ComfyUIError(self.unreachable)
+        return self.folders.get(folder, ())
+
+    def upload_image(self, base_url: str, path: str) -> str:
+        self.calls.append("upload_image")
+        self.uploaded.append(path)
+        return f"osm/{Path(path).name}"
+
+    def submit(self, base_url: str, graph: Mapping[str, object], client_id: str) -> str:
+        self.calls.append("submit")
+        self.submitted.append(graph)
+        return "prompt-1"
+
+    def get_run(self, base_url: str, prompt_id: str) -> ComfyRun:
+        self.calls.append("get_run")
+        # A job that never stops polling fails fast here instead of filling memory with calls.
+        if self.calls.count("get_run") > 1000:
+            raise AssertionError("the image job kept polling ComfyUI forever")
+        state = self.runs.pop(0) if len(self.runs) > 1 else self.runs[0]
+        if isinstance(state, ComfyUIError):
+            raise state
+        return state
+
+    def cancel(self, base_url: str, prompt_id: str) -> None:
+        self.calls.append("cancel")
+        self.cancelled.append(prompt_id)
+
+    def download(self, base_url: str, image: ComfyOutputImage, dest_path: str) -> None:
+        self.calls.append("download")
+        self.downloaded.append((image, dest_path))
+        Path(dest_path).write_bytes(b"comfy image")
+
+
 @dataclass
 class FakeServices:
     assistant_provider: FakeAssistantProvider = field(default_factory=FakeAssistantProvider)
@@ -1610,6 +1666,7 @@ class FakeServices:
     task_runner: FakeTaskRunner = field(default_factory=FakeTaskRunner)
     url_downloader: FakeUrlDownloader = field(default_factory=FakeUrlDownloader)
     openjutsu_client: FakeOpenJutsuClient = field(default_factory=FakeOpenJutsuClient)
+    comfyui_client: FakeComfyUIClient = field(default_factory=FakeComfyUIClient)
     ltx_api_client: FakeLTXAPIClient = field(default_factory=FakeLTXAPIClient)
     zit_api_client: FakeZitAPIClient = field(default_factory=FakeZitAPIClient)
     fast_video_pipeline: FakeFastVideoPipeline = field(default_factory=FakeFastVideoPipeline)

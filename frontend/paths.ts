@@ -8,6 +8,8 @@ export const paths = {
   extend: '/extend',
   // OSM: Character Swap on the user's OpenJutsu app.
   characterSwap: '/character-swap',
+  // OSM: Images, every image model on this PC (Z-Image and the user's ComfyUI).
+  imageStudio: '/images',
   dayToNight: '/day-to-night',
   alphaGen: '/alpha-gen',
   deblur: '/deblur',
