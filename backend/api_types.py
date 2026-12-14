@@ -2569,6 +2569,15 @@ ImageProviderBlocker: TypeAlias = Literal[
     "IMAGE_MODEL_NOT_DOWNLOADED",
 ]
 
+class ImageLoraChoice(BaseModel):
+    """One LoRA file by name, as its loader lists it, and how strongly it applies."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    name: str = Field(min_length=1, max_length=400)
+    strength: float = Field(default=1.0, ge=-2.0, le=2.0)
+
+
 IMAGE_MIN_SIDE = 256
 IMAGE_MAX_SIDE = 2048
 IMAGE_SIDE_GRID = 16
@@ -2584,6 +2593,10 @@ class _TextToImageFields(BaseModel):
     width: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
     height: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
     seed: int | None = None
+    # OSM: LoRA files from <models dir>/image-loras, local provider only.
+    loras: list[ImageLoraChoice] = Field(
+        default_factory=lambda: list[ImageLoraChoice](), max_length=4
+    )
 
 
 class TextToImageParams(_TextToImageFields):
@@ -2816,6 +2829,95 @@ class OpenJutsuStatusResponse(BaseModel):
     reachable: bool
     # Why it is not usable, fit to show. None when reachable.
     error: str | None = None
+
+
+# OSM: Image Studio. Image models that run on the user's ComfyUI (services/comfyui).
+ComfyImageFamily: TypeAlias = Literal["flux2-klein", "z-image", "sd15", "sdxl", "qwen-image-edit"]
+# Where ComfyUI keeps the model file, which decides the loader node.
+ComfyImageModelSource: TypeAlias = Literal["diffusion_models", "unet_gguf", "checkpoints"]
+COMFY_IMAGE_MAX_LORAS = 6
+COMFY_IMAGE_MAX_REFERENCES = 3
+COMFY_IMAGE_MAX_SEED = 0xFFFFFFFF
+
+
+class ComfyImageParams(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    prompt: NonEmptyPrompt = Field(max_length=4000)
+    # Only models that use classifier-free guidance read it (SD 1.5, SDXL, Qwen; Klein above cfg 1).
+    negativePrompt: str = Field(default="", max_length=2000)
+    model: str = Field(min_length=1, max_length=400)
+    family: ComfyImageFamily
+    source: ComfyImageModelSource
+    # A text encoder file for models that load one apart (Klein, Qwen). None uses the family default.
+    textEncoder: str | None = Field(default=None, max_length=400)
+    loras: list[ImageLoraChoice] = Field(
+        default_factory=lambda: list[ImageLoraChoice](), max_length=COMFY_IMAGE_MAX_LORAS
+    )
+    width: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
+    height: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
+    steps: int = Field(default=4, ge=1, le=100)
+    cfg: float = Field(default=1.0, ge=0.0, le=30.0)
+    seed: int | None = Field(default=None, ge=0, le=COMFY_IMAGE_MAX_SEED)
+
+
+class ComfyImageInputs(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    # Reference images: identity and look for Klein, the image to edit for Qwen Image Edit.
+    references: list[InputAssetRef] = Field(
+        default_factory=lambda: list[InputAssetRef](), max_length=COMFY_IMAGE_MAX_REFERENCES
+    )
+
+
+class CreateComfyImageRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    params: ComfyImageParams
+    inputs: ComfyImageInputs = Field(default_factory=ComfyImageInputs)
+    contract_version: int = Field(default=1, ge=1)
+
+
+class ComfyImageModelEntry(BaseModel):
+    name: str
+    family: ComfyImageFamily
+    source: ComfyImageModelSource
+    label: str
+
+
+class ComfyImageFamilyDefaults(BaseModel):
+    family: ComfyImageFamily
+    label: str
+    width: int
+    height: int
+    steps: int
+    cfg: float
+    # The text encoder used when none is picked. None: the checkpoint has its own.
+    textEncoder: str | None
+    # Encoders the user can pick from instead. Empty: the family takes no separate encoder.
+    textEncoders: list[str]
+    usesNegativePrompt: bool
+    referenceImages: Literal["none", "optional", "required"]
+
+
+class ImageStudioCatalogResponse(BaseModel):
+    """What the Images page can offer now. ComfyUI models need ComfyUI running."""
+
+    comfyuiUrl: str
+    comfyuiReachable: bool
+    # Why ComfyUI's models are not listed, fit to show. None when reachable.
+    comfyuiError: str | None = None
+    models: list[ComfyImageModelEntry]
+    families: list[ComfyImageFamilyDefaults]
+    # ComfyUI's image LoRAs (video LoRAs left out by name).
+    comfyLoras: list[str]
+    # LoRA files for OSM's own Z-Image Turbo, in <models dir>/image-loras.
+    zImageLoras: list[str]
+    zImageLorasDir: str
+
+
+class ImageStudioFailureResponse(BaseModel):
+    # ComfyUI's reason an image failed. None when unknown (not failed, or the app restarted).
+    message: str | None = None
 
 
 # Longest selection one Home/Remote retake regenerates, at every resolution.

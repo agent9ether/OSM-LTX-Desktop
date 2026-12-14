@@ -15,6 +15,7 @@ from api_types import TextToImageStoredParams, ZIT_DEFAULT_STEPS
 from handlers.base import StateHandlerBase
 from handlers.generation_handler import GenerationHandler
 from handlers.image_generation_handler import text_to_image_on_pipeline
+from handlers.image_studio_handler import resolve_z_image_lora
 from handlers.image_prompt_plan import plan_fal_image_prompt
 from handlers.pipelines_handler import PipelinesHandler
 from handlers.prompt_enhancement_handler import PromptEnhancementHandler
@@ -116,6 +117,12 @@ class QueuedImageHandler(StateHandlerBase):
             raise_if_cancelled=session.raise_if_cancelled,
         ).prompt
         session.raise_if_cancelled()
+        loras: list[tuple[str, float]] = []
+        for choice in params.loras:
+            path = resolve_z_image_lora(self.models_dir, choice.name)
+            if path is None:
+                raise HTTPError(422, f"The Z-Image LoRA {choice.name} is no longer in the image-loras folder.")
+            loras.append((str(path), choice.strength))
         steps = ZIT_DEFAULT_STEPS
         session.set_progress("loading_model", 5, 0, steps)
         pipeline = self._pipelines.load_image_generation_pipeline_to_gpu()
@@ -130,6 +137,7 @@ class QueuedImageHandler(StateHandlerBase):
                 height=params.height,
                 num_inference_steps=steps,
                 seed=seed,
+                loras=loras,
             )
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")

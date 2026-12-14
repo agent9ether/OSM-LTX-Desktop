@@ -1831,6 +1831,253 @@
         "title": "ChunkedFastCell",
         "type": "object"
       },
+      "ComfyImageFamilyDefaults": {
+        "properties": {
+          "cfg": {
+            "title": "Cfg",
+            "type": "number"
+          },
+          "family": {
+            "enum": [
+              "flux2-klein",
+              "z-image",
+              "sd15",
+              "sdxl",
+              "qwen-image-edit"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "referenceImages": {
+            "enum": [
+              "none",
+              "optional",
+              "required"
+            ],
+            "title": "Referenceimages",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "textEncoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textencoder"
+          },
+          "textEncoders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Textencoders",
+            "type": "array"
+          },
+          "usesNegativePrompt": {
+            "title": "Usesnegativeprompt",
+            "type": "boolean"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "label",
+          "width",
+          "height",
+          "steps",
+          "cfg",
+          "textEncoder",
+          "textEncoders",
+          "usesNegativePrompt",
+          "referenceImages"
+        ],
+        "title": "ComfyImageFamilyDefaults",
+        "type": "object"
+      },
+      "ComfyImageInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/InputAssetRef"
+            },
+            "maxItems": 3,
+            "title": "References",
+            "type": "array"
+          }
+        },
+        "title": "ComfyImageInputs",
+        "type": "object"
+      },
+      "ComfyImageModelEntry": {
+        "properties": {
+          "family": {
+            "enum": [
+              "flux2-klein",
+              "z-image",
+              "sd15",
+              "sdxl",
+              "qwen-image-edit"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "diffusion_models",
+              "unet_gguf",
+              "checkpoints"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "family",
+          "source",
+          "label"
+        ],
+        "title": "ComfyImageModelEntry",
+        "type": "object"
+      },
+      "ComfyImageParams": {
+        "additionalProperties": false,
+        "properties": {
+          "cfg": {
+            "default": 1.0,
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Cfg",
+            "type": "number"
+          },
+          "family": {
+            "enum": [
+              "flux2-klein",
+              "z-image",
+              "sd15",
+              "sdxl",
+              "qwen-image-edit"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "height": {
+            "default": 1024,
+            "maximum": 2048.0,
+            "minimum": 256.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "loras": {
+            "items": {
+              "$ref": "#/components/schemas/ImageLoraChoice"
+            },
+            "maxItems": 6,
+            "title": "Loras",
+            "type": "array"
+          },
+          "model": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "negativePrompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Negativeprompt",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "source": {
+            "enum": [
+              "diffusion_models",
+              "unet_gguf",
+              "checkpoints"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "steps": {
+            "default": 4,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "textEncoder": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textencoder"
+          },
+          "width": {
+            "default": 1024,
+            "maximum": 2048.0,
+            "minimum": 256.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt",
+          "model",
+          "family",
+          "source"
+        ],
+        "title": "ComfyImageParams",
+        "type": "object"
+      },
       "CreateAudioToVideoParams": {
         "additionalProperties": false,
         "description": "Public non-media A2V inputs; the server derives inference frames from audio.",
@@ -2030,6 +2277,28 @@
           "inputs"
         ],
         "title": "CreateCharacterSwapRequest",
+        "type": "object"
+      },
+      "CreateComfyImageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/ComfyImageInputs"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ComfyImageParams"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "title": "CreateComfyImageRequest",
         "type": "object"
       },
       "CreateCustomLoraRequest": {
@@ -9802,6 +10071,30 @@
         "title": "ImageGenerationStatusResponse",
         "type": "object"
       },
+      "ImageLoraChoice": {
+        "additionalProperties": false,
+        "description": "One LoRA file by name, as its loader lists it, and how strongly it applies.",
+        "properties": {
+          "name": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "strength": {
+            "default": 1.0,
+            "maximum": 2.0,
+            "minimum": -2.0,
+            "title": "Strength",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ImageLoraChoice",
+        "type": "object"
+      },
       "ImageMeta": {
         "additionalProperties": true,
         "properties": {
@@ -9821,6 +10114,90 @@
           "height"
         ],
         "title": "ImageMeta",
+        "type": "object"
+      },
+      "ImageStudioCatalogResponse": {
+        "description": "What the Images page can offer now. ComfyUI models need ComfyUI running.",
+        "properties": {
+          "comfyLoras": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Comfyloras",
+            "type": "array"
+          },
+          "comfyuiError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfyuierror"
+          },
+          "comfyuiReachable": {
+            "title": "Comfyuireachable",
+            "type": "boolean"
+          },
+          "comfyuiUrl": {
+            "title": "Comfyuiurl",
+            "type": "string"
+          },
+          "families": {
+            "items": {
+              "$ref": "#/components/schemas/ComfyImageFamilyDefaults"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ComfyImageModelEntry"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "zImageLoras": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Zimageloras",
+            "type": "array"
+          },
+          "zImageLorasDir": {
+            "title": "Zimagelorasdir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comfyuiUrl",
+          "comfyuiReachable",
+          "models",
+          "families",
+          "comfyLoras",
+          "zImageLoras",
+          "zImageLorasDir"
+        ],
+        "title": "ImageStudioCatalogResponse",
+        "type": "object"
+      },
+      "ImageStudioFailureResponse": {
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "title": "ImageStudioFailureResponse",
         "type": "object"
       },
       "ImageToVideoInputs": {
@@ -13840,6 +14217,14 @@
             "title": "Height",
             "type": "integer"
           },
+          "loras": {
+            "items": {
+              "$ref": "#/components/schemas/ImageLoraChoice"
+            },
+            "maxItems": 4,
+            "title": "Loras",
+            "type": "array"
+          },
           "prompt": {
             "maxLength": 4000,
             "minLength": 1,
@@ -17773,6 +18158,58 @@
         ]
       }
     },
+    "/api/generations/comfy-image": {
+      "post": {
+        "description": "OSM: an image from one of the image models on the user's ComfyUI.",
+        "operationId": "route_create_comfy_image_api_generations_comfy_image_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComfyImageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Create Comfy Image",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
     "/api/generations/custom-lora": {
       "post": {
         "operationId": "route_create_custom_lora_api_generations_custom_lora_post",
@@ -19562,6 +19999,101 @@
         "summary": "Route Image Generation Status",
         "tags": [
           "image"
+        ]
+      }
+    },
+    "/api/image-studio/catalog": {
+      "get": {
+        "description": "The image models and LoRAs the Images page can use now.",
+        "operationId": "route_image_studio_catalog_api_image_studio_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageStudioCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Image Studio Catalog",
+        "tags": [
+          "image-studio"
+        ]
+      }
+    },
+    "/api/image-studio/failures/{generation_id}": {
+      "get": {
+        "description": "Why a ComfyUI image failed, in ComfyUI's words.",
+        "operationId": "route_image_studio_failure_api_image_studio_failures__generation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "generation_id",
+            "required": true,
+            "schema": {
+              "title": "Generation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageStudioFailureResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Image Studio Failure",
+        "tags": [
+          "image-studio"
         ]
       }
     },

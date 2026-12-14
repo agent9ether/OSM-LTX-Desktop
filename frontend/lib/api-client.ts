@@ -817,6 +817,13 @@ export function createApiClient(fetchImpl: BackendFetch) {
       return requestEndpointResult(fetchImpl, '/api/openjutsu/failures/{generation_id}', 'get', [] as const,
         undefined, `/api/openjutsu/failures/${encodeURIComponent(generationId)}`)
     },
+    // OSM: Images page (image models on the user's ComfyUI, and Z-Image with LoRAs).
+    createComfyImage: makeEndpointClient(fetchImpl, '/api/generations/comfy-image', 'post'),
+    getImageStudioCatalog: makeEndpointClient(fetchImpl, '/api/image-studio/catalog', 'get'),
+    getImageStudioFailure(generationId: string): Promise<EndpointResult<'/api/image-studio/failures/{generation_id}', 'get'>> {
+      return requestEndpointResult(fetchImpl, '/api/image-studio/failures/{generation_id}', 'get', [] as const,
+        undefined, `/api/image-studio/failures/${encodeURIComponent(generationId)}`)
+    },
     createIcLoraRecipe(
       recipeId: string,
       body: JsonBodyFor<'/api/generations/ic-lora-recipes/{recipe_id}', 'post'>,

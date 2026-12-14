@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
@@ -50,7 +50,10 @@ def text_to_image_on_pipeline(
     height: int,
     num_inference_steps: int,
     seed: int,
+    loras: Sequence[tuple[str, float]] = (),
 ) -> PILImage.Image:
+    # OSM: every run sets its LoRAs, so one job's LoRAs never carry into the next.
+    pipeline.set_loras(loras)
     result = pipeline.generate(
         prompt=prompt,
         height=height,

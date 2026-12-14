@@ -145,6 +145,20 @@ export const FIRST_CLASS_HOME_FEATURES = [
       typeLabel: "Character Swap",
     },
   },
+  {
+    // OSM: Z-Image Turbo, plus the image models in the user's ComfyUI (backend services/comfyui).
+    id: "image-studio",
+    path: paths.imageStudio,
+    title: "Images",
+    description: "Make images with any image model on this PC, with LoRAs.",
+    fetcherTool: undefined,
+    listing: {
+      blurb:
+        "Pick any image model on this computer: OSM's Z-Image Turbo, or FLUX.2 Klein, SD 1.5, SDXL and Qwen Image Edit from your ComfyUI. Add LoRAs, reference images, a seed and a batch size.",
+      categories: "Workflows",
+      typeLabel: "Images",
+    },
+  },
   ...IC_LORA_HOME_FEATURES,
 ] as const satisfies readonly (HomeFeatureDefinitionShape & {
   readonly listing: HomeFeatureListing;
@@ -169,7 +183,7 @@ const HOME_FEATURE_SECTION_DEFINITIONS = [
   {
     id: "workflows",
     heading: "Workflows",
-    featureIds: ["text-to-video", "image-to-video", "keyframes", "audio-to-video"],
+    featureIds: ["text-to-video", "image-to-video", "keyframes", "audio-to-video", "image-studio"],
   },
   {
     id: "vfx",
