@@ -40,6 +40,7 @@ import {
   deleteScene,
   duplicateScene,
   moveScene,
+  sceneStartImage,
   sceneVersions,
   setCurrentVersion,
   updateScene,
@@ -207,6 +208,7 @@ export function Storyboard({ project }: { project: Project }) {
   const playingScene = playingSceneId ? scenes.find((scene) => scene.id === playingSceneId) : undefined
   const previewScene = playingScene ?? selected
   const previewTake = previewScene ? currentVersion(project, previewScene) : null
+  const previewStart = previewScene && !previewTake ? sceneStartImage(project, previewScene) : null
 
   useEffect(() => {
     const video = videoRef.current
@@ -283,6 +285,14 @@ export function Storyboard({ project }: { project: Project }) {
                 autoPlay={playlist !== null}
                 onEnded={onEnded}
               />
+            ) : previewStart ? (
+              // OSM: with no version yet, show the image the scene will start from.
+              <div className={styles.startPreview}>
+                <img src={pathToFileUrl(previewStart.path)} alt="" />
+                <span className={styles.startLabel}>
+                  {selected?.pendingGenerationId ? 'Start image · generating…' : 'Start image · no version yet'}
+                </span>
+              </div>
             ) : (
               <div className={styles.noVideo}>
                 {selected?.pendingGenerationId ? 'Generating this scene…' : 'No version yet. Generate this scene.'}
@@ -349,6 +359,7 @@ export function Storyboard({ project }: { project: Project }) {
               const index = scenes.indexOf(scene)
               const take = currentVersion(project, scene)
               const thumb = take?.smallThumbnailPath ?? take?.bigThumbnailPath
+              const start = thumb ? null : sceneStartImage(project, scene)
               return (
                 <div
                   key={scene.id}
@@ -360,7 +371,12 @@ export function Storyboard({ project }: { project: Project }) {
                   data-testid="storyboard-scene"
                 >
                   <div className={styles.thumb}>
-                    {thumb ? <img src={pathToFileUrl(thumb)} alt="" /> : <div className={styles.thumbEmpty}>{scene.pendingGenerationId ? 'Generating…' : 'No version'}</div>}
+                    {thumb ? <img src={pathToFileUrl(thumb)} alt="" /> : start ? (
+                      <>
+                        <img src={pathToFileUrl(start.smallThumbnailPath ?? start.path)} alt="" />
+                        <span className={styles.startTag}>Start image</span>
+                      </>
+                    ) : <div className={styles.thumbEmpty}>{scene.pendingGenerationId ? 'Generating…' : 'No version'}</div>}
                     <span className={styles.badgeSlot}><Badge appearance={STATUS_BADGE[scene.status]} size="sm" text={STATUS_LABEL[scene.status]} /></span>
                     <span className={styles.duration}>{formatTime(scene.duration)}</span>
                     {scene.pendingGenerationId ? <span className={styles.generating}><RefreshCw size={12} className={styles.spin} /> Generating</span> : null}
