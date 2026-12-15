@@ -29,6 +29,7 @@ import { FeatureChromeLayout } from "@/ltx-io/screens/Feature/chrome/FeatureChro
 import { makeLoraRecipeScreen } from "../views/home/LoraRecipePage.tsx";
 import { CharacterSwapScreen } from "../views/home/CharacterSwapPage.tsx";
 import { ImageStudioScreen } from "../views/home/ImageStudioPage.tsx";
+import { VideoStudioScreen } from "../views/home/VideoStudioPage.tsx";
 
 const IC_LORA_RECIPE_REGISTRY = Object.fromEntries(
   IC_LORA_RECIPES.map((recipe) => [
@@ -87,6 +88,11 @@ export const HOME_FEATURE_REGISTRY = {
   // OSM: Desktop only; it drives the ComfyUI on this computer.
   "image-studio": {
     screen: ImageStudioScreen,
+    remote: false,
+  },
+  // OSM: Desktop only; it drives the ComfyUI on this computer.
+  "video-studio": {
+    screen: VideoStudioScreen,
     remote: false,
   },
   ...IC_LORA_RECIPE_REGISTRY,

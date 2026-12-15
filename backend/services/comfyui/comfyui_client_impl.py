@@ -78,19 +78,21 @@ def run_from_history(entry: object) -> ComfyRun:
                 node_type = detail.get("node_type")
                 where = f" in {node_type}" if isinstance(node_type, str) else ""
                 return ComfyRun(state="failed", error=_short(f"ComfyUI failed{where}: {text or 'unknown error'}"))
-        return ComfyRun(state="failed", error="ComfyUI could not finish the image.")
-    images: list[ComfyOutputImage] = []
+        return ComfyRun(state="failed", error="ComfyUI could not finish the job.")
+    found: dict[str, list[ComfyOutputImage]] = {"images": [], "gifs": []}
     for output in _as_dict(record.get("outputs")).values():
-        for image in _as_list(_as_dict(output).get("images")):
-            item = _as_dict(image)
-            filename = item.get("filename")
-            if isinstance(filename, str) and item.get("type") == "output":
-                images.append(
-                    ComfyOutputImage(filename=filename, subfolder=str(item.get("subfolder") or ""), type="output")
-                )
-    if not images and status.get("completed") is not True:
+        for key, files in found.items():
+            for raw in _as_list(_as_dict(output).get(key)):
+                item = _as_dict(raw)
+                filename = item.get("filename")
+                if isinstance(filename, str) and item.get("type") == "output":
+                    files.append(
+                        ComfyOutputImage(filename=filename, subfolder=str(item.get("subfolder") or ""), type="output")
+                    )
+    images, videos = found["images"], found["gifs"]
+    if not images and not videos and status.get("completed") is not True:
         return ComfyRun(state="running")
-    return ComfyRun(state="succeeded", images=tuple(images))
+    return ComfyRun(state="succeeded", images=tuple(images), videos=tuple(videos))
 
 
 class ComfyUIClientImpl:
@@ -118,13 +120,13 @@ class ComfyUIClientImpl:
         except httpx.HTTPError as exc:
             raise _unreachable(base_url) from exc
         if response.status_code != 200:
-            raise ComfyUIError(f"ComfyUI refused a reference image (HTTP {response.status_code}).")
+            raise ComfyUIError(f"ComfyUI refused an uploaded file (HTTP {response.status_code}).")
         body = _as_dict(response.json())
         name = body.get("name")
         if not isinstance(name, str):
-            raise ComfyUIError("ComfyUI sent an unexpected reply to an image upload.")
-        subfolder = body.get("subfolder")
-        return f"{subfolder}/{name}" if isinstance(subfolder, str) and subfolder else name
+            raise ComfyUIError("ComfyUI sent an unexpected reply to an upload.")
+        saved_in = body.get("subfolder")
+        return f"{saved_in}/{name}" if isinstance(saved_in, str) and saved_in else name
 
     def submit(self, base_url: str, graph: Mapping[str, object], client_id: str) -> str:
         try:
@@ -143,7 +145,7 @@ class ComfyUIClientImpl:
             raise ComfyUIError(refusal_message(payload))
         prompt_id = _as_dict(response.json()).get("prompt_id")
         if not isinstance(prompt_id, str):
-            raise ComfyUIError("ComfyUI sent an unexpected reply to the image job.")
+            raise ComfyUIError("ComfyUI sent an unexpected reply to the job.")
         return prompt_id
 
     def get_run(self, base_url: str, prompt_id: str) -> ComfyRun:
@@ -172,6 +174,26 @@ class ComfyUIClientImpl:
                 return run_from_history(entry)
         return ComfyRun(state="missing")
 
+    def free_models(self, base_url: str) -> bool:
+        try:
+            response = httpx.post(f"{_base(base_url)}/osm/free_models", timeout=_SHORT_TIMEOUT)
+        except httpx.HTTPError as exc:
+            raise _unreachable(base_url) from exc
+        if response.status_code in (404, 405):
+            return False
+        if response.status_code != 200:
+            message = _as_dict(response.json() if response.headers.get("content-type", "").startswith("application/json") else {}).get("error")
+            raise ComfyUIError(str(message or f"ComfyUI could not free its memory (HTTP {response.status_code})."))
+        logger.info("ComfyUI freed its models: %s", response.text[:200])
+        return True
+
+    def has_free_models(self, base_url: str) -> bool:
+        try:
+            response = httpx.get(f"{_base(base_url)}/osm/free_models", timeout=_SHORT_TIMEOUT)
+        except (httpx.HTTPError, ComfyUIError):
+            return False
+        return response.status_code == 200
+
     def cancel(self, base_url: str, prompt_id: str) -> None:
         try:
             base = _base(base_url)
@@ -185,9 +207,9 @@ class ComfyUIClientImpl:
         try:
             with httpx.stream("GET", f"{_base(base_url)}/view", params=params, timeout=_TRANSFER_TIMEOUT) as response:
                 if response.status_code != 200:
-                    raise ComfyUIError(f"ComfyUI could not send the finished image (HTTP {response.status_code}).")
+                    raise ComfyUIError(f"ComfyUI could not send the finished file (HTTP {response.status_code}).")
                 with open(dest_path, "wb") as out:
                     for chunk in response.iter_bytes():
                         out.write(chunk)
         except httpx.HTTPError as exc:
-            raise ComfyUIError("The finished image could not be downloaded from ComfyUI.") from exc
+            raise ComfyUIError("The finished file could not be downloaded from ComfyUI.") from exc

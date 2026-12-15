@@ -72,8 +72,11 @@ from services.url_downloader import UrlDownloader
 from services.openjutsu.openjutsu_client import OpenJutsuClient
 from handlers.openjutsu_handler import OpenJutsuHandler
 from services.comfyui.comfyui_client import ComfyUIClient
+from services.comfyui.comfyui_restarter import ComfyUIRestarter
 from handlers.image_studio_handler import ImageStudioHandler
 from services.features.image.comfy_image import FEATURE as COMFY_IMAGE_FEATURE, ComfyImageExecutor
+from services.features.video.comfy_video import FEATURE as COMFY_VIDEO_FEATURE, ComfyVideoExecutor
+from handlers.video_studio_handler import VideoStudioHandler
 from services.analytics import AnalyticsService, QueuedEnhancement
 from services.lora_catalog import LoraCatalogProvider
 from services.store import Store
@@ -159,12 +162,15 @@ class AppHandler:
         url_downloader: UrlDownloader | None = None,
         openjutsu_client: OpenJutsuClient | None = None,
         comfyui_client: ComfyUIClient | None = None,
+        comfyui_restarter: ComfyUIRestarter | None = None,
     ) -> None:
         self.config = config
         # OSM: Character Swap. None (tests without the fake) reports Character Swap as unavailable.
         self.openjutsu_client = openjutsu_client
         # OSM: the Images page's ComfyUI models. None (tests without the fake) reports them unavailable.
         self.comfyui_client = comfyui_client
+        # OSM: restarts ComfyUI after video jobs and swaps (Settings: ComfyUI restart script).
+        self.comfyui_restarter = comfyui_restarter
 
         # Exposed for tests and diagnostics.
         self.http = http
@@ -338,6 +344,15 @@ class AppHandler:
             comfyui_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
             models_dir=lambda: resolve_models_dir(self.state, config),
         )
+        self.video_studio = VideoStudioHandler(
+            comfyui_client,
+            comfyui_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
+            free_ram_gb=self._free_ram_gb,
+            release_mode=lambda: self.settings.get_settings_snapshot().comfyui_release,
+            restart_script_set=lambda: bool(self.settings.get_settings_snapshot().comfyui_restart_script.strip())
+            and self.comfyui_restarter is not None,
+            free_now=lambda: self._release_comfyui("need_room"),
+        )
         self.openjutsu = OpenJutsuHandler(
             openjutsu_client, base_url=lambda: self.settings.get_settings_snapshot().openjutsu_url
         )
@@ -473,6 +488,7 @@ class AppHandler:
                 describer=lambda: self.settings.get_settings_snapshot().openjutsu_describer,
                 pick_seed=resolve_generation_seed,
                 on_failure=lambda generation_id, message: self.openjutsu.record_failure(generation_id, message),
+                release_comfyui=self._release_comfyui,
             )
             executors[COMFY_IMAGE_FEATURE] = ComfyImageExecutor(
                 self._queued_asset_resolver,
@@ -481,6 +497,16 @@ class AppHandler:
                 pick_seed=resolve_generation_seed,
                 free_gpu=self.pipelines.evict_resident_pipeline,
                 on_failure=lambda generation_id, message: self.image_studio.record_failure(generation_id, message),
+            )
+            executors[COMFY_VIDEO_FEATURE] = ComfyVideoExecutor(
+                self._queued_asset_resolver,
+                client=lambda: self.comfyui_client,
+                base_url=lambda: self.settings.get_settings_snapshot().comfyui_url,
+                pick_seed=resolve_generation_seed,
+                free_ram_gb=self._free_ram_gb,
+                free_gpu=self.pipelines.evict_resident_pipeline,
+                release_comfyui=self._release_comfyui,
+                on_failure=lambda generation_id, message: self.video_studio.record_failure(generation_id, message),
             )
             executors[EXTEND_FEATURE] = ExtendExecutor(
                 self.pipelines,
@@ -557,6 +583,32 @@ class AppHandler:
 
         self.load_persistent_state(default_settings)
 
+
+    def _release_comfyui(self, when: str) -> bool:
+        """OSM: let ComfyUI give back its GPU memory and RAM. True when something was freed.
+
+        "after_job" (a ComfyUI video or swap ended) follows Settings: keep the models loaded, free
+        them with the osm_free_vram add-on, or restart ComfyUI. "need_room" (RAM is short before a
+        ComfyUI video, or the user asked) frees with the add-on, else restarts when a script is set.
+        Never asks ComfyUI to unload: that copies each model into RAM first. Raises ComfyUIError.
+        """
+        snapshot = self.settings.get_settings_snapshot()
+        url = snapshot.comfyui_url
+        mode = snapshot.comfyui_release if when == "after_job" else "free"
+        if mode == "keep":
+            return False
+        if mode == "free" and self.comfyui_client is not None and self.comfyui_client.free_models(url):
+            return True
+        script = snapshot.comfyui_restart_script.strip()
+        if (mode == "restart" or when == "need_room") and script and self.comfyui_restarter is not None:
+            self.comfyui_restarter.restart(script, url)
+            return True
+        return False
+
+    def _free_ram_gb(self) -> float | None:
+        """OSM: free system RAM for ComfyUI video jobs. None when unknown."""
+        gb = self.gpu_info.get_available_ram_gb()
+        return None if gb is None else float(gb)
     def load_persistent_state(self, default_settings: AppSettings) -> None:
         """Load persisted state from disk (settings, HF auth token, etc.)."""
         self.settings.load_settings(default_settings)
@@ -717,6 +769,8 @@ class ServiceBundle:
     openjutsu_client: OpenJutsuClient | None = None
     # None leaves the Images page's ComfyUI models unavailable. The real bundle supplies the client.
     comfyui_client: ComfyUIClient | None = None
+    # None: OSM never restarts ComfyUI. The real bundle supplies the restarter.
+    comfyui_restarter: ComfyUIRestarter | None = None
 
 
 def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
@@ -739,6 +793,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
     from services.url_downloader.url_downloader_impl import UrlDownloaderImpl
     from services.openjutsu.openjutsu_client_impl import OpenJutsuClientImpl
     from services.comfyui.comfyui_client_impl import ComfyUIClientImpl
+    from services.comfyui.comfyui_restarter_impl import ComfyUIRestarterImpl
     from services.text_encoder.ltx_text_encoder import LTXTextEncoder
     from services.video_processor.video_processor_impl import VideoProcessorImpl
     from services.lora_catalog import FileLoraCatalogProvider
@@ -774,6 +829,7 @@ def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
         url_downloader=UrlDownloaderImpl(),
         openjutsu_client=OpenJutsuClientImpl(),
         comfyui_client=ComfyUIClientImpl(),
+        comfyui_restarter=ComfyUIRestarterImpl(),
     )
 
 
@@ -824,4 +880,5 @@ def build_initial_state(
         url_downloader=bundle.url_downloader,
         openjutsu_client=bundle.openjutsu_client,
         comfyui_client=bundle.comfyui_client,
+        comfyui_restarter=bundle.comfyui_restarter,
     )

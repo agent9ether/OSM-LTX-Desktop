@@ -1,8 +1,8 @@
-"""ComfyUI service protocol: image jobs on the user's own ComfyUI.
+"""ComfyUI service protocol: image and video jobs on the user's own ComfyUI.
 
-OSM: the Images page runs image models OSM does not load itself (FLUX.2 Klein, SD 1.5,
-SDXL, Qwen Image Edit) on the user's ComfyUI. OSM builds the workflow, queues it,
-follows it and downloads the finished image.
+OSM: the Images and Videos pages run models OSM does not load itself (FLUX.2 Klein, SD 1.5,
+SDXL, Qwen Image Edit, Wan, H3) on the user's ComfyUI. OSM builds the workflow, queues it,
+follows it and downloads the finished file.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ class ComfyRun:
     state: ComfyRunState
     error: str | None = None
     images: tuple[ComfyOutputImage, ...] = ()
+    # Files a video node saved (VideoHelperSuite lists them under "gifs"), e.g. an MP4.
+    videos: tuple[ComfyOutputImage, ...] = ()
 
 
 class ComfyUIClient(Protocol):
@@ -49,6 +51,16 @@ class ComfyUIClient(Protocol):
 
     def cancel(self, base_url: str, prompt_id: str) -> None:
         """Drop the prompt from the queue, or interrupt it when it is running. Never raises."""
+        ...
+
+    def free_models(self, base_url: str) -> bool:
+        """Drop ComfyUI's loaded models from the GPU without copying them into RAM, through the
+        osm_free_vram add-on. False when the add-on is not installed. Raises ComfyUIError when ComfyUI
+        is busy or unreachable."""
+        ...
+
+    def has_free_models(self, base_url: str) -> bool:
+        """The osm_free_vram add-on is installed. False also when ComfyUI is unreachable."""
         ...
 
     def download(self, base_url: str, image: ComfyOutputImage, dest_path: str) -> None: ...

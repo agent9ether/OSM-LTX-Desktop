@@ -2920,6 +2920,112 @@ class ImageStudioFailureResponse(BaseModel):
     message: str | None = None
 
 
+# OSM: Video Studio. Video models that run on the user's ComfyUI (services/features/video/comfy_video.py).
+ComfyVideoFamily: TypeAlias = Literal["h3", "wan22-i2v", "wan22-t2v", "wan22-ti2v", "wan21-i2v", "wan21-t2v"]
+ComfyVideoModelSource: TypeAlias = Literal["diffusion_models", "unet_gguf"]
+ComfyVideoInputRule: TypeAlias = Literal["none", "optional", "required"]
+COMFY_VIDEO_MAX_LORAS = 4
+COMFY_VIDEO_MAX_REFERENCES = 3
+COMFY_VIDEO_MIN_SIDE = 256
+COMFY_VIDEO_MAX_SIDE = 1920
+
+
+class ComfyVideoParams(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    # H3 also takes its own structured prompt (starting "subject_definitions:") as typed.
+    prompt: NonEmptyPrompt = Field(max_length=8000)
+    negativePrompt: str = Field(default="", max_length=2000)
+    # H3 makes sound with the picture: what should be heard. Empty lets H3 choose.
+    soundPrompt: str = Field(default="", max_length=1000)
+    model: str = Field(min_length=1, max_length=400)
+    family: ComfyVideoFamily
+    source: ComfyVideoModelSource
+    loras: list[ImageLoraChoice] = Field(
+        default_factory=lambda: list[ImageLoraChoice](), max_length=COMFY_VIDEO_MAX_LORAS
+    )
+    # Use the family's speed LoRA (few steps) when ComfyUI has it.
+    fast: bool = True
+    width: int = Field(default=832, ge=COMFY_VIDEO_MIN_SIDE, le=COMFY_VIDEO_MAX_SIDE)
+    height: int = Field(default=480, ge=COMFY_VIDEO_MIN_SIDE, le=COMFY_VIDEO_MAX_SIDE)
+    durationSeconds: float = Field(default=5.0, ge=1.0, le=10.0)
+    # None uses the family default (fewer steps when fast).
+    steps: int | None = Field(default=None, ge=1, le=100)
+    cfg: float | None = Field(default=None, ge=0.0, le=30.0)
+    seed: int | None = Field(default=None, ge=0, le=COMFY_IMAGE_MAX_SEED)
+
+
+class ComfyVideoInputs(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    # The first frame (Wan image-to-video and TI2V).
+    startFrame: InputAssetRef | None = None
+    # Faces and look to keep (H3). H3 takes the start image as one more reference.
+    references: list[InputAssetRef] = Field(
+        default_factory=lambda: list[InputAssetRef](), max_length=COMFY_VIDEO_MAX_REFERENCES
+    )
+
+
+class CreateComfyVideoRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    params: ComfyVideoParams
+    inputs: ComfyVideoInputs = Field(default_factory=ComfyVideoInputs)
+    contract_version: int = Field(default=1, ge=1)
+
+
+class ComfyVideoModelEntry(BaseModel):
+    name: str
+    family: ComfyVideoFamily
+    source: ComfyVideoModelSource
+    label: str
+    # Free system RAM a job with this model needs before it starts. GGUF files need far less:
+    # ComfyUI maps them from disk, while it reads a .safetensors model whole into RAM.
+    minFreeRamGb: float
+
+
+class ComfyVideoFamilyDefaults(BaseModel):
+    family: ComfyVideoFamily
+    label: str
+    width: int
+    height: int
+    fps: int
+    durationSeconds: float
+    maxSeconds: float
+    steps: int
+    cfg: float
+    # The speed LoRA is installed, so "fast" runs fastSteps at cfg 1.
+    fastAvailable: bool
+    fastSteps: int
+    startFrame: ComfyVideoInputRule
+    references: ComfyVideoInputRule
+    usesNegativePrompt: bool
+    hasAudio: bool
+
+
+class VideoStudioCatalogResponse(BaseModel):
+    """What the Videos page and storyboard can run on ComfyUI now."""
+
+    comfyuiUrl: str
+    comfyuiReachable: bool
+    comfyuiError: str | None = None
+    models: list[ComfyVideoModelEntry]
+    families: list[ComfyVideoFamilyDefaults]
+    # ComfyUI's Wan LoRAs (speed LoRAs left out: "fast" applies them).
+    loras: list[str]
+    # Free system RAM now. None when unknown.
+    freeRamGb: float | None
+    # What happens to ComfyUI's models after a clip: "keep", "free" (add-on) or "restart" (Settings).
+    releaseMode: str
+    restartScriptSet: bool
+    # The osm_free_vram add-on is installed in ComfyUI (frees GPU memory without copying to RAM).
+    freeAddonInstalled: bool
+
+
+class FreeComfyUIResponse(BaseModel):
+    freed: bool
+    message: str
+
+
 # Longest selection one Home/Remote retake regenerates, at every resolution.
 # Product limit on new requests (`RetakeRequestParams`); the legacy editor
 # endpoint (`RetakeRequest`) is not capped.

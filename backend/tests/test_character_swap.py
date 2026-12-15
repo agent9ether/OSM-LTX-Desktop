@@ -167,6 +167,8 @@ class _Run:
             return self.now
 
         self.failures: list[tuple[str, str]] = []
+        # What the swap asked for to free ComfyUI afterwards (OSM: never an unload; Settings decide).
+        self.released: list[str] = []
         self.output = tmp_path / "out.mp4"
         video = _asset_id(client, _write_video(tmp_path / "clip.mp4"))
         photo = _asset_id(client, _write_image(tmp_path / "lion.png"))
@@ -180,6 +182,7 @@ class _Run:
             pick_seed=lambda seed: 7 if seed is None else seed,
             on_failure=lambda generation_id, message: self.failures.append((generation_id, message)),
             clock=clock,
+            release_comfyui=lambda when: (self.released.append(when), False)[1],
         )
 
     def execute(self, session: FakeJobSession) -> None:
@@ -219,10 +222,11 @@ def test_a_finished_swap_downloads_the_video_after_freeing_the_gpus(client, test
     run.execute(FakeJobSession())
     assert run.output.read_bytes() == b"swapped video"
     assert fake.downloaded == [("/api/jobs/oj-1/outputs/v", str(run.output))]
-    # OSM lets go of its models before H3 loads, and ComfyUI lets go of H3 afterwards.
+    # OSM lets go of its models before H3 loads. Afterwards ComfyUI is released as Settings say,
+    # never by an unload, which copies H3 into RAM first.
     assert fake.calls.index("free_osm_gpu") < fake.calls.index("submit_job")
-    assert fake.calls[-1] == "free_comfyui_memory"
-    assert fake.freed == ["http://comfy.test"]
+    assert run.released == ["after_job"]
+    assert fake.freed == []
 
 
 def test_an_openjutsu_failure_keeps_its_reason_for_the_app(client, test_state, tmp_path: Path) -> None:
@@ -232,7 +236,8 @@ def test_an_openjutsu_failure_keeps_its_reason_for_the_app(client, test_state, t
     with pytest.raises(CapabilityFailedError):
         run.execute(FakeJobSession())
     assert run.failures == [("swap-1", "Remote Qwen3-VL failed")]
-    assert fake.freed == ["http://comfy.test"]
+    assert run.released == ["after_job"]
+    assert fake.freed == []
     assert not run.output.exists()
 
 
@@ -249,7 +254,8 @@ def test_cancel_in_osm_cancels_the_job_in_openjutsu(client, test_state, tmp_path
     with pytest.raises(GenerationCancelledError):
         run.execute(_CancelAfterSubmit(fake))
     assert fake.cancelled == ["oj-1"]
-    assert fake.freed == ["http://comfy.test"]
+    assert run.released == ["after_job"]
+    assert fake.freed == []
 
 
 def test_a_slow_status_check_is_retried_instead_of_failing_the_swap(client, test_state, tmp_path: Path) -> None:

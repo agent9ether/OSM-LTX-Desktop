@@ -25,6 +25,7 @@ from services.features.video.text_to_video import (
 )
 from services.generation_queue.sessions import JobSession
 from services.generation_queue.types import ExecutionOutcome, OutputAllocation, OutputPlan
+from services.comfyui.comfyui_client import ComfyUIError
 from services.openjutsu.openjutsu_client import (
     OpenJutsuClient,
     OpenJutsuError,
@@ -122,6 +123,7 @@ class CharacterSwapExecutor:
         on_failure: Callable[[str, str], None] = lambda generation_id, message: None,
         describer: Callable[[], str] = lambda: "default",
         clock: Callable[[], float] = time.monotonic,
+        release_comfyui: Callable[[str], bool] = lambda when: False,
     ) -> None:
         self._assets = assets
         self._client = client
@@ -130,6 +132,8 @@ class CharacterSwapExecutor:
         self._comfyui_url = comfyui_url
         self._describer = describer
         self._clock = clock
+        # OSM: frees ComfyUI's models as Settings say ("after_job"). Raises ComfyUIError.
+        self._release_comfyui = release_comfyui
         self._pick_seed = pick_seed
         # The queue keeps only an error code; this keeps OpenJutsu's reason for the UI.
         self._on_failure = on_failure
@@ -227,8 +231,12 @@ class CharacterSwapExecutor:
             except OpenJutsuError as exc:
                 raise CapabilityFailedError(str(exc), code=OPENJUTSU_FAILED) from exc
         finally:
-            # H3 stays loaded in ComfyUI on both cards; OSM's next generation needs them back.
-            client.free_comfyui_memory(self._comfyui_url())
+            # H3 stays loaded in ComfyUI on both cards. Settings decide whether it stays (fast next swap)
+            # or is freed by the add-on or a restart. Never an unload: it copies H3 into RAM first.
+            try:
+                self._release_comfyui("after_job")
+            except ComfyUIError as exc:
+                logger.warning("Could not free ComfyUI after a swap: %s", exc)
 
     def _follow(self, client: OpenJutsuClient, base_url: str, job: OpenJutsuJob, session: JobSession) -> OpenJutsuJob:
         """Wait for the job to end, reporting progress. Cancels it at OpenJutsu when OSM cancels."""

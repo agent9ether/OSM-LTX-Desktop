@@ -1,0 +1,425 @@
+"""OSM: the Videos page and storyboard ComfyUI models (services/features/video/comfy_video.py)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from api_types import ComfyVideoModelSource, ComfyVideoParams
+from inference.errors import CapabilityFailedError
+from inference.interrupt import GenerationCancelledError
+from services.comfyui.comfyui_client import ComfyOutputImage, ComfyRun
+from services.comfyui.comfyui_client_impl import run_from_history
+from services.comfyui.graph import Graph
+from services.features.video.comfy_video import (
+    COMFYUI_LOW_MEMORY,
+    ComfyVideoExecutor,
+    catalog_models,
+    family_of,
+    frame_count,
+    min_free_ram_gb,
+    plan_video,
+    video_loras,
+)
+from services.features.video.text_to_video import VIDEO_OUTPUT_PLAN
+from services.generation_queue.types import OutputAllocation
+from services.records import GenerationRecord
+from tests.fakes.generation import FakeJobSession
+from tests.fakes.services import FakeComfyUIClient
+from tests.http_error_assertions import assert_http_error
+
+WAN22_LORAS = [
+    "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+    "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+    "lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank64_bf16.safetensors",
+    "lightx2v_I2V_14B_480p_cfg_step_distill_rank64_bf16.safetensors",
+    "minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",
+]
+
+# --- Which files are video models -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "wan2.2_animate_14B_int8_convrot.safetensors",
+        "wan2.2_s2v_14B_fp8_scaled.safetensors",
+        "wan2.1_vace_1.3B_fp16.safetensors",
+        "InfiniteTalk\\Wan2_1-InfiniteTalk-Single_fp16.safetensors",
+        "ltx-2.5-22b-distilled-Q5_K_M.gguf",
+        "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+        "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf",
+    ],
+)
+def test_special_purpose_and_low_noise_files_are_not_offered(name: str) -> None:
+    assert family_of(name) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "family"),
+    [
+        ("wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "wan22-i2v"),
+        ("Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf", "wan22-i2v"),
+        ("Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf", "wan22-t2v"),
+        ("wan2.2_ti2v_5B_fp16.safetensors", "wan22-ti2v"),
+        ("wan2.1_i2v_480p_14B_fp8_scaled.safetensors", "wan21-i2v"),
+        ("nsfw_wan_14b_e15_q4_k.gguf", "wan21-t2v"),
+        ("MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", "h3"),
+    ],
+)
+def test_video_models_are_put_in_their_family(name: str, family: str) -> None:
+    assert family_of(name) == family
+
+
+def test_a_wan22_pair_without_its_low_noise_file_is_not_listed() -> None:
+    listed = catalog_models(
+        {
+            "unet_gguf": (
+                "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf",
+                "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf",
+                "Wan2.2-I2V-A14B-HighNoise-Q6_K.gguf",
+            )
+        }
+    )
+    assert [entry.name for entry in listed] == ["Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf"]
+    assert listed[0].label == "Wan2.2-I2V-A14B-Q4_K_M (GGUF)"
+
+
+def test_speed_loras_are_not_offered_as_style_loras() -> None:
+    assert video_loras([*WAN22_LORAS, "my_wan_style.safetensors", "pony_style.safetensors"]) == [
+        "my_wan_style.safetensors"
+    ]
+
+
+# --- Workflows ---------------------------------------------------------------------------------
+
+
+def _params(**fields: object) -> ComfyVideoParams:
+    base: dict[str, object] = {
+        "prompt": "A red boat rocks on calm water",
+        "model": "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf",
+        "family": "wan22-i2v",
+        "source": "unet_gguf",
+        "width": 480,
+        "height": 832,
+        "durationSeconds": 5.0,
+    }
+    base.update(fields)
+    return ComfyVideoParams.model_validate(base)
+
+
+def _nodes(graph: Graph, class_type: str) -> list[str]:
+    return [node_id for node_id, node in graph.items() if node["class_type"] == class_type]
+
+
+def _input(graph: Graph, node_id: str, name: str) -> object:
+    inputs = graph[node_id]["inputs"]
+    assert isinstance(inputs, dict)
+    return inputs[name]  # pyright: ignore[reportUnknownVariableType]
+
+
+def _upstream(graph: Graph, node_id: str, name: str) -> str:
+    link = _input(graph, node_id, name)
+    assert isinstance(link, list)
+    return str(link[0])  # pyright: ignore[reportUnknownArgumentType]
+
+
+def _model_chain(graph: Graph, sampler: str) -> list[tuple[str, object]]:
+    """From a sampler's model input back to its loader: (class_type, file) per node."""
+    chain: list[tuple[str, object]] = []
+    current = _upstream(graph, sampler, "model")
+    while True:
+        node = graph[current]
+        inputs = node["inputs"]
+        assert isinstance(inputs, dict)
+        chain.append((str(node["class_type"]), inputs.get("lora_name") or inputs.get("unet_name")))  # pyright: ignore[reportUnknownMemberType]
+        if "model" not in inputs:
+            return chain
+        current = _upstream(graph, current, "model")
+
+
+def test_wan22_loads_its_low_noise_partner_with_each_speed_lora_on_its_own_expert() -> None:
+    plan = plan_video(_params(), start_frame="osm/boat.png", references=[], seed=3, loras=WAN22_LORAS)
+    first, second = sorted(_nodes(plan.graph, "KSamplerAdvanced"), key=int)
+    assert _input(plan.graph, first, "add_noise") == "enable"
+    high = _model_chain(plan.graph, first)
+    low = _model_chain(plan.graph, second)
+    assert ("UnetLoaderGGUF", "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf") in high
+    assert ("LoraLoaderModelOnly", WAN22_LORAS[0]) in high
+    assert ("UnetLoaderGGUF", "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf") in low
+    assert ("LoraLoaderModelOnly", WAN22_LORAS[1]) in low
+    assert _input(plan.graph, first, "steps") == 4
+    assert _input(plan.graph, first, "end_at_step") == _input(plan.graph, second, "start_at_step") == 2
+
+
+def test_fast_wan21_runs_its_speed_lora_at_4_steps_cfg_1_with_lcm() -> None:
+    params = _params(model="nsfw_wan_14b_e15_q4_k.gguf", family="wan21-t2v", width=832, height=480)
+    plan = plan_video(params, start_frame=None, references=[], seed=6, loras=WAN22_LORAS)
+    sampler = _nodes(plan.graph, "KSampler")[0]
+    assert ("LoraLoaderModelOnly", WAN22_LORAS[2]) in _model_chain(plan.graph, sampler)
+    assert (_input(plan.graph, sampler, "steps"), _input(plan.graph, sampler, "cfg")) == (4, 1.0)
+    assert _input(plan.graph, sampler, "sampler_name") == "lcm"
+
+
+@pytest.mark.parametrize(
+    ("family", "seconds", "frames"),
+    [("wan22-i2v", 5.0, 81), ("wan22-i2v", 3.0, 49), ("wan22-i2v", 30.0, 121), ("h3", 5.2, 124), ("h3", 1.0, 22)],
+)
+def test_clip_lengths_become_frame_counts_the_model_takes(family: str, seconds: float, frames: int) -> None:
+    assert frame_count(family, seconds) == frames  # pyright: ignore[reportArgumentType]
+
+
+def _h3_prompt_text(prompt: str) -> str:
+    params = _params(prompt=prompt, model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3", width=544, height=960)
+    plan = plan_video(params, start_frame=None, references=["osm/mari.png"], seed=8, loras=WAN22_LORAS)
+    text = _input(plan.graph, _nodes(plan.graph, "MiniMaxH3ReferenceToVideo")[0], "prompt")
+    assert isinstance(text, str)
+    return text
+
+
+def test_h3_keeps_a_prompt_written_in_its_own_format() -> None:
+    own = "subject_definitions:\n<Subject 1> is Mari from <Picture 1>.\n\nsummary:\nShe smiles."
+    assert _h3_prompt_text(own) == own
+
+
+def test_h3_wraps_a_plain_prompt_and_asks_for_no_text_on_screen() -> None:
+    text = _h3_prompt_text("Mari smiles in a diner")
+    assert text.startswith("subject_definitions:\n<Subject 1>")
+    assert "No text, letters, logos or writing anywhere in the frame." in text
+
+
+# --- Create ------------------------------------------------------------------------------------
+
+_CREATE = "/api/generations/comfy-video"
+
+
+def _image_asset(client, tmp_path: Path, name: str = "frame.png") -> str:
+    path = tmp_path / name
+    Image.new("RGB", (32, 32), "red").save(path)
+    response = client.post("/api/assets", json={"path": str(path)})
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def _body(start: str | None = None, references: tuple[str, ...] = (), **params: object) -> dict[str, object]:
+    return {
+        "params": _params(**params).model_dump(mode="json"),
+        "inputs": {
+            "startFrame": {"assetId": start} if start else None,
+            "references": [{"assetId": a} for a in references],
+        },
+    }
+
+
+def test_image_to_video_without_a_start_frame_is_refused(client) -> None:
+    assert_http_error(
+        client.post(_CREATE, json=_body()),
+        status_code=422,
+        code="INVALID_GENERATION_SPEC",
+        message="Wan 2.2 image-to-video 14B starts from an image: add a start frame.",
+    )
+
+
+def test_text_to_video_with_a_start_frame_is_refused(client, tmp_path: Path) -> None:
+    frame = _image_asset(client, tmp_path)
+    body = _body(frame, model="nsfw_wan_14b_e15_q4_k.gguf", family="wan21-t2v")
+    assert client.post(_CREATE, json=body).status_code == 422
+
+
+def test_wan_with_reference_images_is_refused(client, tmp_path: Path) -> None:
+    frame = _image_asset(client, tmp_path)
+    assert client.post(_CREATE, json=_body(frame, references=(frame,))).status_code == 422
+
+
+def test_h3_without_a_reference_image_is_refused(client) -> None:
+    body = _body(model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3")
+    assert client.post(_CREATE, json=body).status_code == 422
+
+
+def test_image_to_video_with_a_start_frame_is_queued(client, tmp_path: Path) -> None:
+    response = client.post(_CREATE, json=_body(_image_asset(client, tmp_path)))
+    assert response.status_code == 200, response.text
+    assert response.json()["feature"] == "comfy-video"
+
+
+# --- RAM ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "need"),
+    [
+        ("Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf", "unet_gguf", 26.0),
+        ("Wan2.2-I2V-A14B-HighNoise-Q6_K.gguf", "unet_gguf", 32.0),
+        ("Wan2.2-I2V-A14B-HighNoise-Q8_0.gguf", "unet_gguf", 38.0),
+        ("wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", "diffusion_models", 40.0),
+    ],
+)
+def test_ram_need_follows_the_file_type_and_gguf_quality(name: str, source: ComfyVideoModelSource, need: float) -> None:
+    assert min_free_ram_gb("wan22-i2v", source, name) == need
+
+
+class _Run:
+    """One executor run against the fake ComfyUI. ``ram`` answers free-RAM reads in order (last repeats)."""
+
+    def __init__(self, client, tmp_path: Path, test_state, ram: list[float], released: bool = True) -> None:
+        self.fake = FakeComfyUIClient()
+        self.fake.runs = [
+            ComfyRun(state="succeeded", videos=(ComfyOutputImage("OSM_video_00001.mp4", "OSM", "output"),))
+        ]
+        self.ram = list(ram)
+        self.events: list[str] = []
+        self.released_ok = released
+        self.output = tmp_path / "out.mp4"
+        self.spec = _body(_image_asset(client, tmp_path))
+
+        def free_ram() -> float:
+            value = self.ram.pop(0) if len(self.ram) > 1 else self.ram[0]
+            self.events.append(f"ram:{value:g}")
+            return value
+
+        def release(when: str) -> bool:
+            self.events.append(f"release:{when}")
+            return self.released_ok
+
+        self.executor = ComfyVideoExecutor(
+            test_state._store,  # pyright: ignore[reportPrivateUsage]
+            client=lambda: self.fake,
+            base_url=lambda: "http://comfy.test",
+            pick_seed=lambda seed: 7 if seed is None else seed,
+            free_ram_gb=free_ram,
+            release_comfyui=release,
+        )
+
+    def execute(self, session: FakeJobSession) -> None:
+        record = GenerationRecord(
+            id="vid-1",
+            feature="comfy-video",
+            contract_version=1,
+            status="running",
+            spec=self.spec,  # pyright: ignore[reportArgumentType]
+            created_at=0,
+            queued_at=0,
+            attempt_count=1,
+            outputs=(),
+        )
+        allocation = OutputAllocation(plan=VIDEO_OUTPUT_PLAN, asset_id="out", dest_path=str(self.output))
+        self.executor.execute(record, (allocation,), session)
+
+
+class _EndSession(FakeJobSession):
+    """Records when the job ends its slot, in the run's event list."""
+
+    def __init__(self, events: list[str]) -> None:
+        super().__init__("vid-1")
+        self._events = events
+
+    def complete(self, result: str | list[str] | None) -> None:
+        self._events.append("complete")
+
+    def fail(self, error: str) -> None:
+        self._events.append("fail")
+
+
+def test_short_ram_frees_comfyui_first_and_then_runs(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[10.0, 30.0])
+    run.execute(_EndSession(run.events))
+    assert run.events[:3] == ["ram:10", "release:need_room", "ram:30"]
+    assert run.output.read_bytes() == b"comfy image"
+
+
+def test_short_ram_that_freeing_cannot_fix_refuses_before_comfyui_gets_the_job(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[10.0], released=False)
+    with pytest.raises(CapabilityFailedError) as caught:
+        run.execute(FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert "submit" not in run.fake.calls
+
+
+def test_ram_running_out_during_a_clip_cancels_it_in_comfyui(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[30.0, 3.0])
+    run.fake.runs = [ComfyRun(state="running")]
+    with pytest.raises(CapabilityFailedError) as caught:
+        run.execute(FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert run.fake.cancelled == ["prompt-1"]
+
+
+def test_comfyui_is_released_before_the_job_ends_its_slot(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[30.0])
+    run.execute(_EndSession(run.events))
+    assert run.events[-2:] == ["release:after_job", "complete"]
+
+
+def test_a_failed_release_does_not_fail_a_finished_clip(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[30.0])
+
+    def broken(when: str) -> bool:
+        from services.comfyui.comfyui_client import ComfyUIError
+
+        raise ComfyUIError("ComfyUI did not come back")
+
+    run.executor._release_comfyui = broken  # pyright: ignore[reportPrivateUsage]
+    session = _EndSession(run.events)
+    run.execute(session)
+    assert run.events[-1] == "complete"
+
+
+class _CancelAfterSubmit(_EndSession):
+    def __init__(self, fake: FakeComfyUIClient, events: list[str]) -> None:
+        super().__init__(events)
+        self._fake = fake
+
+    def raise_if_cancelled(self) -> None:
+        return None
+
+    def wait_cancelled(self, timeout: float) -> bool:
+        return "submit" in self._fake.calls
+
+
+def test_cancel_in_osm_cancels_the_clip_in_comfyui(client, test_state, tmp_path: Path) -> None:
+    run = _Run(client, tmp_path, test_state, ram=[30.0])
+    run.fake.runs = [ComfyRun(state="running")]
+    with pytest.raises(GenerationCancelledError):
+        run.execute(_CancelAfterSubmit(run.fake, run.events))
+    assert run.fake.cancelled == ["prompt-1"]
+    # A cancelled clip also frees ComfyUI before it ends its slot.
+    assert run.events[-2:] == ["release:after_job", "fail"]
+
+
+def test_the_mp4_videohelpersuite_saves_under_gifs_is_found() -> None:
+    entry = {
+        "status": {"status_str": "success", "completed": True},
+        "outputs": {"9": {"gifs": [{"filename": "OSM_video_00001.mp4", "subfolder": "OSM", "type": "output"}]}},
+    }
+    assert run_from_history(entry) == ComfyRun(
+        state="succeeded", videos=(ComfyOutputImage("OSM_video_00001.mp4", "OSM", "output"),)
+    )
+
+
+# --- Releasing ComfyUI (Settings) --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mode", "freed_by_addon", "restarted"),
+    [("keep", False, False), ("free", True, False), ("restart", False, True)],
+)
+def test_release_after_a_job_follows_the_setting(
+    test_state, fake_services, mode: str, freed_by_addon: bool, restarted: bool
+) -> None:
+    settings = test_state.state.app_settings
+    settings.comfyui_release = mode
+    settings.comfyui_restart_script = r"E:\scripts\comfy-service.ps1"
+    test_state._release_comfyui("after_job")  # pyright: ignore[reportPrivateUsage]
+    assert ("free_models" in fake_services.comfyui_client.calls) is freed_by_addon
+    assert bool(fake_services.comfyui_restarter.restarts) is restarted
+
+
+def test_free_now_restarts_comfyui_when_the_addon_is_missing(client, test_state, fake_services) -> None:
+    test_state.state.app_settings.comfyui_restart_script = r"E:\scripts\comfy-service.ps1"
+    fake_services.comfyui_client.free_models_installed = False
+    body = client.post("/api/video-studio/free-comfyui").json()
+    assert body["freed"] is True
+    assert fake_services.comfyui_restarter.restarts == [(r"E:\scripts\comfy-service.ps1", "http://127.0.0.1:8188")]
+

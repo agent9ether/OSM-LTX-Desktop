@@ -824,6 +824,14 @@ export function createApiClient(fetchImpl: BackendFetch) {
       return requestEndpointResult(fetchImpl, '/api/image-studio/failures/{generation_id}', 'get', [] as const,
         undefined, `/api/image-studio/failures/${encodeURIComponent(generationId)}`)
     },
+    // OSM: Videos page and storyboard (Wan and H3 video models on the user's ComfyUI).
+    createComfyVideo: makeEndpointClient(fetchImpl, '/api/generations/comfy-video', 'post'),
+    getVideoStudioCatalog: makeEndpointClient(fetchImpl, '/api/video-studio/catalog', 'get'),
+    freeComfyUI: makeEndpointClient(fetchImpl, '/api/video-studio/free-comfyui', 'post'),
+    getVideoStudioFailure(generationId: string): Promise<EndpointResult<'/api/video-studio/failures/{generation_id}', 'get'>> {
+      return requestEndpointResult(fetchImpl, '/api/video-studio/failures/{generation_id}', 'get', [] as const,
+        undefined, `/api/video-studio/failures/${encodeURIComponent(generationId)}`)
+    },
     createIcLoraRecipe(
       recipeId: string,
       body: JsonBodyFor<'/api/generations/ic-lora-recipes/{recipe_id}', 'post'>,

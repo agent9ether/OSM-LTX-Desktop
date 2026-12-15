@@ -21,6 +21,10 @@ DEFAULT_COMFYUI_URL = "http://127.0.0.1:8188"
 # OSM: which visual describer OpenJutsu runs. "default" is OpenJutsu's own (Qwen3-VL 8B, which it
 # sends to a remote PC when its remote describer is on); "small" is Qwen3-VL 4B on this PC.
 OpenJutsuDescriber = Literal["default", "small"]
+# OSM: what OSM does with ComfyUI's models after a ComfyUI video or a Character Swap. "keep": nothing
+# (fast for the next clip; the user frees them from the Videos page). "free": the osm_free_vram add-on
+# drops them from the GPU without copying them into RAM. "restart": restart ComfyUI with its script.
+ComfyUIRelease = Literal["keep", "free", "restart"]
 AssistantProviderName = Literal["gemini", "local"]
 
 
@@ -164,6 +168,11 @@ class AppSettings(SettingsBaseModel):
     # OSM: Character Swap. Where the user's OpenJutsu app listens (services/openjutsu).
     openjutsu_url: str = Field(default=DEFAULT_OPENJUTSU_URL, max_length=200)
     comfyui_url: str = Field(default=DEFAULT_COMFYUI_URL, max_length=200)
+    # OSM: a script OSM runs as "<script> -Action Stop" then "-Action Start" to restart ComfyUI after a
+    # video job or Character Swap, which frees its memory without the RAM spike an unload causes.
+    # Empty: OSM does not restart ComfyUI.
+    comfyui_restart_script: str = Field(default="", max_length=400)
+    comfyui_release: ComfyUIRelease = "keep"
     openjutsu_describer: OpenJutsuDescriber = "default"
     # None = platform default (Mac on, CUDA/Linux off). An explicit bool is a user override.
     use_conv_vae: bool | None = None
@@ -288,6 +297,8 @@ class SettingsResponse(SettingsBaseModel):
     use_helper_gpu: bool = True
     openjutsu_url: str = DEFAULT_OPENJUTSU_URL
     comfyui_url: str = DEFAULT_COMFYUI_URL
+    comfyui_restart_script: str = ""
+    comfyui_release: ComfyUIRelease = "keep"
     openjutsu_describer: OpenJutsuDescriber = "default"
     use_conv_vae: bool = False
     nag_scale: float = DEFAULT_NAG_SCALE

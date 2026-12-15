@@ -292,6 +292,33 @@
             ],
             "title": "Budgetmode"
           },
+          "comfyuiRelease": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "free",
+                  "restart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfyuirelease"
+          },
+          "comfyuiRestartScript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfyuirestartscript"
+          },
           "comfyuiUrl": {
             "anyOf": [
               {
@@ -2078,6 +2105,307 @@
         "title": "ComfyImageParams",
         "type": "object"
       },
+      "ComfyVideoFamilyDefaults": {
+        "properties": {
+          "cfg": {
+            "title": "Cfg",
+            "type": "number"
+          },
+          "durationSeconds": {
+            "title": "Durationseconds",
+            "type": "number"
+          },
+          "family": {
+            "enum": [
+              "h3",
+              "wan22-i2v",
+              "wan22-t2v",
+              "wan22-ti2v",
+              "wan21-i2v",
+              "wan21-t2v"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "fastAvailable": {
+            "title": "Fastavailable",
+            "type": "boolean"
+          },
+          "fastSteps": {
+            "title": "Faststeps",
+            "type": "integer"
+          },
+          "fps": {
+            "title": "Fps",
+            "type": "integer"
+          },
+          "hasAudio": {
+            "title": "Hasaudio",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maxSeconds": {
+            "title": "Maxseconds",
+            "type": "number"
+          },
+          "references": {
+            "enum": [
+              "none",
+              "optional",
+              "required"
+            ],
+            "title": "References",
+            "type": "string"
+          },
+          "startFrame": {
+            "enum": [
+              "none",
+              "optional",
+              "required"
+            ],
+            "title": "Startframe",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "usesNegativePrompt": {
+            "title": "Usesnegativeprompt",
+            "type": "boolean"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "label",
+          "width",
+          "height",
+          "fps",
+          "durationSeconds",
+          "maxSeconds",
+          "steps",
+          "cfg",
+          "fastAvailable",
+          "fastSteps",
+          "startFrame",
+          "references",
+          "usesNegativePrompt",
+          "hasAudio"
+        ],
+        "title": "ComfyVideoFamilyDefaults",
+        "type": "object"
+      },
+      "ComfyVideoInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/InputAssetRef"
+            },
+            "maxItems": 3,
+            "title": "References",
+            "type": "array"
+          },
+          "startFrame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputAssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ComfyVideoInputs",
+        "type": "object"
+      },
+      "ComfyVideoModelEntry": {
+        "properties": {
+          "family": {
+            "enum": [
+              "h3",
+              "wan22-i2v",
+              "wan22-t2v",
+              "wan22-ti2v",
+              "wan21-i2v",
+              "wan21-t2v"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "minFreeRamGb": {
+            "title": "Minfreeramgb",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "diffusion_models",
+              "unet_gguf"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "family",
+          "source",
+          "label",
+          "minFreeRamGb"
+        ],
+        "title": "ComfyVideoModelEntry",
+        "type": "object"
+      },
+      "ComfyVideoParams": {
+        "additionalProperties": false,
+        "properties": {
+          "cfg": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cfg"
+          },
+          "durationSeconds": {
+            "default": 5.0,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Durationseconds",
+            "type": "number"
+          },
+          "family": {
+            "enum": [
+              "h3",
+              "wan22-i2v",
+              "wan22-t2v",
+              "wan22-ti2v",
+              "wan21-i2v",
+              "wan21-t2v"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "fast": {
+            "default": true,
+            "title": "Fast",
+            "type": "boolean"
+          },
+          "height": {
+            "default": 480,
+            "maximum": 1920.0,
+            "minimum": 256.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "loras": {
+            "items": {
+              "$ref": "#/components/schemas/ImageLoraChoice"
+            },
+            "maxItems": 4,
+            "title": "Loras",
+            "type": "array"
+          },
+          "model": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "negativePrompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Negativeprompt",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "soundPrompt": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Soundprompt",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "diffusion_models",
+              "unet_gguf"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "width": {
+            "default": 832,
+            "maximum": 1920.0,
+            "minimum": 256.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt",
+          "model",
+          "family",
+          "source"
+        ],
+        "title": "ComfyVideoParams",
+        "type": "object"
+      },
       "CreateAudioToVideoParams": {
         "additionalProperties": false,
         "description": "Public non-media A2V inputs; the server derives inference frames from audio.",
@@ -2299,6 +2627,28 @@
           "params"
         ],
         "title": "CreateComfyImageRequest",
+        "type": "object"
+      },
+      "CreateComfyVideoRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/ComfyVideoInputs"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ComfyVideoParams"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "title": "CreateComfyVideoRequest",
         "type": "object"
       },
       "CreateCustomLoraRequest": {
@@ -5622,6 +5972,24 @@
           "fps"
         ],
         "title": "FpsRenderCell",
+        "type": "object"
+      },
+      "FreeComfyUIResponse": {
+        "properties": {
+          "freed": {
+            "title": "Freed",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "freed",
+          "message"
+        ],
+        "title": "FreeComfyUIResponse",
         "type": "object"
       },
       "GeminiModelOptionPayload": {
@@ -13750,6 +14118,21 @@
             "title": "Budgetmode",
             "type": "string"
           },
+          "comfyuiRelease": {
+            "default": "keep",
+            "enum": [
+              "keep",
+              "free",
+              "restart"
+            ],
+            "title": "Comfyuirelease",
+            "type": "string"
+          },
+          "comfyuiRestartScript": {
+            "default": "",
+            "title": "Comfyuirestartscript",
+            "type": "string"
+          },
           "comfyuiUrl": {
             "default": "http://127.0.0.1:8188",
             "title": "Comfyuiurl",
@@ -14602,6 +14985,87 @@
           "audioStreamCount"
         ],
         "title": "VideoMeta",
+        "type": "object"
+      },
+      "VideoStudioCatalogResponse": {
+        "description": "What the Videos page and storyboard can run on ComfyUI now.",
+        "properties": {
+          "comfyuiError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfyuierror"
+          },
+          "comfyuiReachable": {
+            "title": "Comfyuireachable",
+            "type": "boolean"
+          },
+          "comfyuiUrl": {
+            "title": "Comfyuiurl",
+            "type": "string"
+          },
+          "families": {
+            "items": {
+              "$ref": "#/components/schemas/ComfyVideoFamilyDefaults"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "freeAddonInstalled": {
+            "title": "Freeaddoninstalled",
+            "type": "boolean"
+          },
+          "freeRamGb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeramgb"
+          },
+          "loras": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loras",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ComfyVideoModelEntry"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "releaseMode": {
+            "title": "Releasemode",
+            "type": "string"
+          },
+          "restartScriptSet": {
+            "title": "Restartscriptset",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "comfyuiUrl",
+          "comfyuiReachable",
+          "models",
+          "families",
+          "loras",
+          "freeRamGb",
+          "releaseMode",
+          "restartScriptSet",
+          "freeAddonInstalled"
+        ],
+        "title": "VideoStudioCatalogResponse",
         "type": "object"
       },
       "WallTimeEstimateResponse": {
@@ -18205,6 +18669,58 @@
           }
         },
         "summary": "Route Create Comfy Image",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
+    "/api/generations/comfy-video": {
+      "post": {
+        "description": "OSM: a video clip from one of the video models on the user's ComfyUI (Wan, H3).",
+        "operationId": "route_create_comfy_video_api_generations_comfy_video_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComfyVideoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Create Comfy Video",
         "tags": [
           "generations"
         ]
@@ -21816,6 +22332,143 @@
         "summary": "Route Get Ui Preferences",
         "tags": [
           "ui-preferences"
+        ]
+      }
+    },
+    "/api/video-studio/catalog": {
+      "get": {
+        "description": "The ComfyUI video models and LoRAs the Videos page and storyboard can use now.",
+        "operationId": "route_video_studio_catalog_api_video_studio_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoStudioCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Video Studio Catalog",
+        "tags": [
+          "video-studio"
+        ]
+      }
+    },
+    "/api/video-studio/failures/{generation_id}": {
+      "get": {
+        "description": "Why a ComfyUI video failed, in ComfyUI's words.",
+        "operationId": "route_video_studio_failure_api_video_studio_failures__generation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "generation_id",
+            "required": true,
+            "schema": {
+              "title": "Generation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageStudioFailureResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Video Studio Failure",
+        "tags": [
+          "video-studio"
+        ]
+      }
+    },
+    "/api/video-studio/free-comfyui": {
+      "post": {
+        "description": "Free ComfyUI's loaded models now (the osm_free_vram add-on, else a restart).",
+        "operationId": "route_free_comfyui_api_video_studio_free_comfyui_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeComfyUIResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Free Comfyui",
+        "tags": [
+          "video-studio"
         ]
       }
     },

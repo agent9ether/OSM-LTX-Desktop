@@ -114,7 +114,7 @@ describe('home feature registry', () => {
     const icLoraIds = IC_LORA_RECIPES.map((recipe) => recipe.id)
     assert.deepEqual(
       HOME_FEATURES.map((feature) => feature.id),
-      ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'retake', 'extend', 'character-swap', 'image-studio', ...icLoraIds, ...recipeIds, 'custom-lora'],
+      ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'retake', 'extend', 'character-swap', 'image-studio', 'video-studio', ...icLoraIds, ...recipeIds, 'custom-lora'],
     )
     assert.ok(isHomeFeatureId('cozy-felt'))
     assert.ok(isHomeFeatureId('dolly-in'))
@@ -150,7 +150,7 @@ describe('home feature sections', () => {
         section.features.map((feature) => feature.id),
       ]),
       [
-        ['Workflows', ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'image-studio']],
+        ['Workflows', ['text-to-video', 'image-to-video', 'keyframes', 'audio-to-video', 'image-studio', 'video-studio']],
         ['VFX', ['alpha-gen', 'layout-to-render', 'restore', 'motion-track', 'video-guide']],
         [
           'Post production',

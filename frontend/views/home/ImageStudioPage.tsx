@@ -30,7 +30,7 @@ import {
 } from './image-studio-model'
 import styles from './ImageStudioPage.module.scss'
 
-type LoraRow = { name: string; strength: number }
+export type LoraRow = { name: string; strength: number }
 type Job = {
   key: string
   id: string | null
@@ -366,7 +366,7 @@ function JobCard({ job, onZoom }: { job: Job; onZoom: (path: string) => void }) 
   )
 }
 
-function LoraRows({ rows, choices, max, onChange, emptyHint, onRefresh }: {
+export function LoraRows({ rows, choices, max, onChange, emptyHint, onRefresh }: {
   rows: LoraRow[]
   choices: string[]
   max: number
