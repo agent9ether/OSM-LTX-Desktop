@@ -1,10 +1,11 @@
 name: CI
 
 on:
+  # OSM: also check pull requests into, and pushes to, the OSM integration branch.
   pull_request:
-    branches: [main]
+    branches: [main, osm/rebrand]
   push:
-    branches: [main]
+    branches: [main, osm/rebrand]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -70,7 +71,8 @@ jobs:
         run: pnpm run scripts:test
 
       - name: File size check
-        run: bash scripts/check-file-sizes.sh origin/main
+        # Compare with the branch the pull request goes into (on a push, the pushed branch).
+        run: bash scripts/check-file-sizes.sh "origin/${{ github.base_ref || github.ref_name }}"
 
   test-python-windows:
     name: Python Tests (windows)
