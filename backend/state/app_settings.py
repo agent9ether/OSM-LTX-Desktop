@@ -162,6 +162,9 @@ class AppSettings(SettingsBaseModel):
     # OSM: absolute path of a packed GGUF LTX 2.5 transformer (``*.osm.safetensors``) used instead of
     # the bf16 checkpoint. Empty = the bf16 checkpoint.
     ltx_transformer_path: str = ""
+    # OSM: absolute path of a packed GGUF LTX 2.5 Gemma text encoder used instead of the bf16 one.
+    # Empty = the bf16 encoder, else the first packed encoder by name.
+    ltx_text_encoder_path: str = ""
     # OSM: Settings > GPU. Put the text encoder and decoders on a second big card (inference.helper_gpu).
     # Off runs everything on one card and leaves the other free for other programs.
     use_helper_gpu: bool = True
@@ -294,6 +297,7 @@ class SettingsResponse(SettingsBaseModel):
     models_dir: str = ""
     active_ltx_model_id: LTXLocalModelId | None = None
     ltx_transformer_path: str = ""
+    ltx_text_encoder_path: str = ""
     use_helper_gpu: bool = True
     openjutsu_url: str = DEFAULT_OPENJUTSU_URL
     comfyui_url: str = DEFAULT_COMFYUI_URL

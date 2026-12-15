@@ -1349,6 +1349,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gguf-models/text-encoder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Use Gguf Text Encoder */
+        post: operations["route_use_gguf_text_encoder_api_gguf_models_text_encoder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gguf-models/transformer": {
         parameters: {
             query?: never;
@@ -2365,6 +2382,8 @@ export interface components {
             lockedSeed?: number | null;
             /** Ltxapikey */
             ltxApiKey?: string | null;
+            /** Ltxtextencoderpath */
+            ltxTextEncoderPath?: string | null;
             /** Ltxtransformerpath */
             ltxTransformerPath?: string | null;
             /** Modelsdir */
@@ -4744,6 +4763,11 @@ export interface components {
             models: components["schemas"]["GgufModelItem"][];
             /** Original Transformer Available */
             original_transformer_available: boolean;
+        };
+        /** GgufUseTextEncoderRequest */
+        GgufUseTextEncoderRequest: {
+            /** File Name */
+            file_name: string | null;
         };
         /** GgufUseTransformerRequest */
         GgufUseTransformerRequest: {
@@ -7137,6 +7161,11 @@ export interface components {
              * @default 42
              */
             lockedSeed: number;
+            /**
+             * Ltxtextencoderpath
+             * @default
+             */
+            ltxTextEncoderPath: string;
             /**
              * Ltxtransformerpath
              * @default
@@ -11127,6 +11156,48 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_use_gguf_text_encoder_api_gguf_models_text_encoder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GgufUseTextEncoderRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

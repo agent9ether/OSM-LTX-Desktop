@@ -5,9 +5,14 @@ into ``<models dir>/ltx-2.5/<checkpoint id>-<quant>.osm.safetensors`` in the bac
 writes to a ``.part`` file and renames it only when the whole file is written, so a failed or
 cancelled import never shows up in the list.
 
+A fine-tuned Gemma GGUF that holds only weights borrows the Gemma config and tokenizer files from a
+text encoder already installed (``inference.gguf.pack.read_gemma_donor``), after its tensors are
+checked against that encoder.
+
 The transformer in use is the ``ltx_transformer_path`` setting, else the bf16 checkpoint, else the
-first packed transformer by name. The text encoder in use is the bf16 checkpoint, else the first
-packed text encoder by name (the same order ``model_download_specs`` resolves).
+first packed transformer by name. The text encoder in use is the ``ltx_text_encoder_path`` setting,
+else the bf16 checkpoint, else the first packed text encoder by name (the same order
+``model_download_specs`` resolves).
 """
 
 from __future__ import annotations
@@ -25,6 +30,7 @@ from api_types import GgufImportProgress, GgufModelItem, GgufModelsResponse, Mod
 from handlers.base import resolve_models_dir
 from inference.gguf.format import GGUFFile, read_gguf
 from runtime_config.gguf_models import (
+    TEXT_ENCODER_CP_ID,
     GgufModelKind,
     family_dir,
     find_packed_model,
@@ -38,6 +44,7 @@ from state.app_settings import UpdateSettingsRequest
 from state.app_state_types import AppState
 
 if TYPE_CHECKING:
+    from inference.gguf.pack import GemmaDonor
     from handlers.generation_handler import GenerationHandler
     from handlers.pipelines_handler import PipelinesHandler
     from handlers.settings_handler import SettingsHandler
@@ -66,15 +73,46 @@ class _ImportPlan:
     kind: GgufModelKind
     target: Path
     total_bytes: int
+    donor: GemmaDonor | None = None
 
 
-def _read_plan(source: Path, folder: Path) -> tuple[_ImportPlan, GGUFFile]:
+def find_gemma_donor(models_dir: Path) -> GemmaDonor | None:
+    """The installed LTX 2.5 Gemma encoder a weights-only GGUF can borrow from (bf16 file first)."""
+    from inference.gguf.pack import read_gemma_donor
+
+    candidates = _existing(models_dir, TEXT_ENCODER_CP_ID)
+    candidates += [m.path for m in list_packed_models(models_dir) if m.kind == "text_encoder"]
+    for path in dict.fromkeys(candidates):
+        donor = read_gemma_donor(path)
+        if donor is not None:
+            return donor
+    return None
+
+
+def _read_plan(source: Path, folder: Path, models_dir: Path) -> tuple[_ImportPlan, GGUFFile]:
     """Check the GGUF holds an LTX 2.5 model and work out where it goes. Raises ``HTTPError``."""
-    from inference.gguf.pack import packed_kind, packed_payload_bytes
+    from inference.gguf.pack import needs_gemma_donor, packed_kind, packed_payload_bytes
 
     try:
         gguf = read_gguf(source)
-        kind = packed_kind(gguf)
+    except (ValueError, OSError) as exc:
+        raise HTTPError(
+            400,
+            "This GGUF is not an LTX 2.5 transformer or LTX 2.5 Gemma text encoder.",
+            code="GGUF_NOT_SUPPORTED",
+        ) from exc
+    donor: GemmaDonor | None = None
+    if needs_gemma_donor(gguf):
+        donor = find_gemma_donor(models_dir)
+        if donor is None:
+            raise HTTPError(
+                400,
+                "This Gemma GGUF holds only weights, without the model configuration and tokenizer files. "
+                "OSM copies those from the LTX 2.5 Gemma text encoder, so install that encoder first.",
+                code="GGUF_NEEDS_TEXT_ENCODER",
+            )
+    try:
+        kind = packed_kind(gguf, donor)
     except (ValueError, OSError) as exc:
         raise HTTPError(
             400,
@@ -96,12 +134,12 @@ def _read_plan(source: Path, folder: Path) -> tuple[_ImportPlan, GGUFFile]:
             code="GGUF_NOT_SUPPORTED",
         )
     try:
-        total = packed_payload_bytes(gguf)
+        total = packed_payload_bytes(gguf, donor)
     except ValueError as exc:
         raise HTTPError(400, str(exc), code="GGUF_NOT_SUPPORTED") from exc
     layer_qtypes = [t.qtype.name for t in gguf.tensors if not t.qtype.is_float and not t.qtype.is_raw]
     target = folder / packed_file_name(kind, quant_label(metadata, layer_qtypes))
-    return _ImportPlan(source=source, kind=kind, target=target, total_bytes=total), gguf
+    return _ImportPlan(source=source, kind=kind, target=target, total_bytes=total, donor=donor), gguf
 
 
 class GgufModelsHandler:
@@ -137,7 +175,11 @@ class GgufModelsHandler:
             in_use.append(Path(override))
         else:
             in_use.extend(_existing(self._models_dir, "ltx-2.5-22b-distilled"))
-        in_use.extend(_existing(self._models_dir, "gemma4-12b-with-proj-ltx-2.5"))
+        encoder = self._state.app_settings.ltx_text_encoder_path.strip()
+        if encoder:
+            in_use.append(Path(encoder))
+        else:
+            in_use.extend(_existing(self._models_dir, TEXT_ENCODER_CP_ID))
         return {path.resolve() for path in in_use}
 
     def list_models(self) -> GgufModelsResponse:
@@ -174,7 +216,7 @@ class GgufModelsHandler:
                 raise HTTPError(409, "Another GGUF is being imported. Wait for it to finish.", code="GGUF_IMPORT_RUNNING")
 
         folder = family_dir(self._models_dir)
-        plan, gguf = _read_plan(source, folder)
+        plan, gguf = _read_plan(source, folder, self._models_dir)
         if plan.target.exists():
             raise HTTPError(
                 409,
@@ -226,7 +268,7 @@ class GgufModelsHandler:
 
         def run() -> None:
             try:
-                pack_gguf(plan.source, plan.target, gguf=gguf, on_progress=on_progress)
+                pack_gguf(plan.source, plan.target, gguf=gguf, on_progress=on_progress, donor=plan.donor)
             except _Cancelled:
                 with self._lock:
                     if self._progress is not None:
@@ -263,19 +305,27 @@ class GgufModelsHandler:
     # ---- choose / delete -------------------------------------------------------------------
 
     def use_transformer(self, file_name: str | None) -> None:
+        self._use("transformer", "ltx_transformer_path", file_name)
+
+    def use_text_encoder(self, file_name: str | None) -> None:
+        self._use("text_encoder", "ltx_text_encoder_path", file_name)
+
+    def _use(self, kind: GgufModelKind, setting: str, file_name: str | None) -> None:
         path = ""
         if file_name is not None:
             found = find_packed_model(self._models_dir, file_name)
-            if found is None or found.kind != "transformer":
-                raise HTTPError(404, "That GGUF transformer is not in the models folder.", code="GGUF_NOT_FOUND")
+            if found is None or found.kind != kind:
+                label = "transformer" if kind == "transformer" else "text encoder"
+                raise HTTPError(404, f"That GGUF {label} is not in the models folder.", code="GGUF_NOT_FOUND")
             path = str(found.path)
-        if path == self._state.app_settings.ltx_transformer_path.strip():
+        current: str = getattr(self._state.app_settings, setting)
+        if path == current.strip():
             return
-        # A resident pipeline keeps its transformer, so switching unloads it. Not mid-generation.
+        # A resident pipeline keeps its models, so switching unloads it. Not mid-generation.
         if not self._generation.try_reserve_generation_start():
             raise HTTPError(409, "Wait for the current generation to finish before switching models.", code="GGUF_IN_USE")
         try:
-            self._settings.update_settings(UpdateSettingsRequest.model_validate({"ltx_transformer_path": path}))
+            self._settings.update_settings(UpdateSettingsRequest.model_validate({setting: path}))
             self._pipelines.unload_gpu_pipeline()
         finally:
             self._generation.release_generation_start_reservation()
@@ -297,8 +347,10 @@ class GgufModelsHandler:
                     "Windows still has this file open. Restart OSM Desktop, then delete it.",
                     code="GGUF_IN_USE",
                 ) from exc
-            if Path(self._state.app_settings.ltx_transformer_path.strip() or ".") == found.path:
-                self._settings.update_settings(UpdateSettingsRequest.model_validate({"ltx_transformer_path": ""}))
+            for setting in ("ltx_transformer_path", "ltx_text_encoder_path"):
+                chosen: str = getattr(self._state.app_settings, setting)
+                if Path(chosen.strip() or ".") == found.path:
+                    self._settings.update_settings(UpdateSettingsRequest.model_validate({setting: ""}))
             logger.info("Deleted GGUF model %s", found.path)
         finally:
             self._generation.release_generation_start_reservation()

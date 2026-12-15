@@ -31,7 +31,7 @@ class QuantType:
     @property
     def is_raw(self) -> bool:
         """Plain integers, not numbers to dequantize. Text-encoder GGUFs store tokenizer files this way."""
-        return self.name == "I16"
+        return self.name in ("I8", "I16")
 
 
 # GGML type ids (ggml.h). Only the types OSM can read or dequantize are listed.
@@ -43,6 +43,8 @@ QUANT_TYPES: dict[int, QuantType] = {
     13: QuantType("Q5_K", 256, 176),
     14: QuantType("Q6_K", 256, 210),
     # One byte value per element: how GGUF text encoders embed tokenizer and chat-template files.
+    # The official LTX GGUFs widen each byte to I16; some community ones store the bytes as I8.
+    24: QuantType("I8", 1, 1),
     25: QuantType("I16", 1, 2),
     30: QuantType("BF16", 1, 2),
 }

@@ -407,6 +407,17 @@
             ],
             "title": "Ltxapikey"
           },
+          "ltxTextEncoderPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ltxtextencoderpath"
+          },
           "ltxTransformerPath": {
             "anyOf": [
               {
@@ -7106,6 +7117,26 @@
           "original_transformer_available"
         ],
         "title": "GgufModelsResponse",
+        "type": "object"
+      },
+      "GgufUseTextEncoderRequest": {
+        "properties": {
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "GgufUseTextEncoderRequest",
         "type": "object"
       },
       "GgufUseTransformerRequest": {
@@ -14173,6 +14204,11 @@
             "title": "Lockedseed",
             "type": "integer"
           },
+          "ltxTextEncoderPath": {
+            "default": "",
+            "title": "Ltxtextencoderpath",
+            "type": "string"
+          },
           "ltxTransformerPath": {
             "default": "",
             "title": "Ltxtransformerpath",
@@ -19834,6 +19870,57 @@
           }
         },
         "summary": "Route Dismiss Gguf Import",
+        "tags": [
+          "gguf-models"
+        ]
+      }
+    },
+    "/api/gguf-models/text-encoder": {
+      "post": {
+        "operationId": "route_use_gguf_text_encoder_api_gguf_models_text_encoder_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GgufUseTextEncoderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Use Gguf Text Encoder",
         "tags": [
           "gguf-models"
         ]

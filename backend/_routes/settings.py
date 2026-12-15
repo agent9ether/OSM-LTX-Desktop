@@ -43,8 +43,8 @@ def route_post_settings(
         ", ".join(sorted(changed_roots)) if changed_roots else "none",
     )
 
-    # Resident pipelines do not compare checkpoint paths, so a new transformer file must evict them.
-    if "use_conv_vae" in changed_roots or "ltx_transformer_path" in changed_roots:
+    # Resident pipelines do not compare checkpoint paths, so a new transformer or encoder file must evict them.
+    if changed_roots & {"use_conv_vae", "ltx_transformer_path", "ltx_text_encoder_path"}:
         handler.pipelines.unload_gpu_pipeline()
 
     if "use_helper_gpu" in changed_roots:

@@ -156,7 +156,20 @@ class TextHandler(StateHandlerBase):
         resolved_id = model_id if model_id is not None else self._active_ltx_model_id()
         if resolved_id is None:
             return None
-        return str(get_existing_cp_path(self.models_dir, get_ltx_model_spec(resolved_id).text_encoder_cp))
+        cp_id = get_ltx_model_spec(resolved_id).text_encoder_cp
+        override = self.state.app_settings.ltx_text_encoder_path.strip()
+        # OSM: the packed GGUF encoder chosen in Settings stands in for the LTX 2.5 Gemma encoder.
+        if override and cp_id == "gemma4-12b-with-proj-ltx-2.5":
+            from pathlib import Path
+
+            from inference.layout import PACKED_TRANSFORMER_SUFFIX
+
+            if not override.lower().endswith(PACKED_TRANSFORMER_SUFFIX):
+                raise HTTPError(409, f"Text encoder override must be an .osm.safetensors file: {override}")
+            if not Path(override).is_file():
+                raise HTTPError(409, f"Text encoder override file not found: {override}")
+            return override
+        return str(get_existing_cp_path(self.models_dir, cp_id))
 
     def resolve_prompt_enhancer_root_if_downloaded(
         self, model_id: LTXLocalModelId | None = None

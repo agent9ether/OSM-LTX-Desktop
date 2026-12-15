@@ -251,6 +251,11 @@ class GgufUseTransformerRequest(BaseModel):
     file_name: str | None
 
 
+class GgufUseTextEncoderRequest(BaseModel):
+    # A listed text encoder's file name, or None for the default (bf16 if present, else the first GGUF).
+    file_name: str | None
+
+
 # OSM: video editor commands the app window runs for the MCP server (handlers/editor_bridge_handler.py).
 EditorOp = Literal[
     "list_projects",
