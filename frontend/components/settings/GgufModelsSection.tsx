@@ -8,7 +8,6 @@ import { formatBytes } from "@/lib/format";
 import {
   ModelCatalogActionGroup,
   ModelCatalogCellText,
-  ModelCatalogDetailRow,
   ModelCatalogEmpty,
   ModelCatalogNameCell,
   ModelCatalogSizeCell,
@@ -19,6 +18,7 @@ import {
   modelCatalogRowClassNames,
 } from "./ModelCatalogTable";
 import { SettingsHint, SettingsProgressBar, SettingsSubsection } from "./SettingsContent";
+import { ggufChooseEndpoint } from "./gguf-models";
 
 type GgufModels = ApiSuccessOf<"listGgufModels">;
 type GgufModel = GgufModels["models"][number];
@@ -170,7 +170,7 @@ export function GgufModelsSection({ active }: { active: boolean }) {
           {progress.status === "complete" && (
             <SettingsHint>
               Imported {progress.file_name}.
-              {progress.kind === "transformer" ? " Choose Use on it below to generate with it." : ""}
+              {" "}Choose Use on it below to generate with it.
             </SettingsHint>
           )}
           {progress.status === "cancelled" && (
@@ -239,7 +239,7 @@ export function GgufModelsSection({ active }: { active: boolean }) {
                 <ModelCatalogActionGroup
                   status={model.in_use ? <ModelCatalogStatusBadge label="In use" /> : undefined}
                   leading={
-                    !model.in_use && model.kind === "transformer" ? (
+                    !model.in_use ? (
                       <Button
                         appearance="neutral"
                         hierarchy="secondary"
@@ -249,7 +249,7 @@ export function GgufModelsSection({ active }: { active: boolean }) {
                         aria-label={`Use ${model.file_name}`}
                         disabled={busy}
                         onClick={() =>
-                          void run(() => ApiClient.useGgufTransformer({ file_name: model.file_name }))
+                          void run(() => ApiClient[ggufChooseEndpoint(model.kind)]({ file_name: model.file_name }))
                         }
                       />
                     ) : undefined
@@ -268,13 +268,6 @@ export function GgufModelsSection({ active }: { active: boolean }) {
                   }
                 />
               </tr>
-              {model.kind === "text_encoder" && !model.in_use && (
-                <ModelCatalogDetailRow>
-                  <SettingsHint>
-                    Only one text encoder is used: the first by name. Delete the one you don't want.
-                  </SettingsHint>
-                </ModelCatalogDetailRow>
-              )}
             </Fragment>
           ))}
         </ModelCatalogTable>

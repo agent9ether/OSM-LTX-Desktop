@@ -8,6 +8,7 @@ from api_types import (
     GgufImportProgress,
     GgufImportRequest,
     GgufModelsResponse,
+    GgufUseTextEncoderRequest,
     GgufUseTransformerRequest,
     StatusResponse,
 )
@@ -46,6 +47,14 @@ def route_use_gguf_transformer(
     req: GgufUseTransformerRequest, handler: AppHandler = Depends(get_state_service)
 ) -> StatusResponse:
     handler.gguf_models.use_transformer(req.file_name)
+    return StatusResponse(status="ok")
+
+
+@router.post("/text-encoder", response_model=StatusResponse)
+def route_use_gguf_text_encoder(
+    req: GgufUseTextEncoderRequest, handler: AppHandler = Depends(get_state_service)
+) -> StatusResponse:
+    handler.gguf_models.use_text_encoder(req.file_name)
     return StatusResponse(status="ok")
 
 

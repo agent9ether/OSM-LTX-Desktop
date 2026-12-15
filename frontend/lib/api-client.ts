@@ -504,6 +504,8 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     useGgufTransformer: makeEndpointClient(fetchImpl, '/api/gguf-models/transformer', 'post'),
 
+    useGgufTextEncoder: makeEndpointClient(fetchImpl, '/api/gguf-models/text-encoder', 'post'),
+
     deleteGgufModel(fileName: string): Promise<EndpointResult<'/api/gguf-models/{file_name}', 'delete'>> {
       return requestEndpointResult(
         fetchImpl,

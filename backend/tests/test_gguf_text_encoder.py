@@ -147,3 +147,36 @@ def test_packed_layer_missing_from_text_encoder_raises(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="is not in the text encoder"):
         text_encoder_swap_op(str(packed), wrong_rename).mutator(_Encoder())
+
+
+def test_encoder_with_its_own_config_keeps_it_when_a_donor_is_given(tmp_path: Path) -> None:
+    """Bug: an encoder GGUF that has its own Gemma config gets it replaced by the installed encoder's."""
+    donor = pack.GemmaDonor(
+        path=tmp_path / "installed.osm.safetensors",
+        gemma_config=json.dumps({"model_type": "someone else's"}),
+        assets={"hf_asset__chat_template.jinja": b"donor template"},
+        shapes={LAYER.name: LAYER.shape},
+    )
+
+    out = pack_gguf(_write(tmp_path, [LAYER, ASSET]), donor=donor)
+
+    with safe_open(str(out), framework="pt") as f:
+        metadata = f.metadata()
+        template = f.get_tensor(ASSET.name).numpy().tobytes()
+    assert metadata["gemma_config"] == GEMMA_CONFIG
+    assert template == ASSET_TEXT
+
+
+def test_tokenizer_stored_as_i8_is_written_back_byte_for_byte(tmp_path: Path) -> None:
+    """Bug: an encoder whose tokenizer is stored as signed bytes (I8) is refused, or bytes above 127
+    come out changed, so the tokenizer JSON no longer parses."""
+    text = '{"added": "café ✓"}'.encode()  # UTF-8 bytes above 127 are negative as int8
+    assert max(text) > 127
+    tokenizer = FakeTensor("tokenizer_json", (len(text),), "I8", text)
+
+    out = pack_gguf(_write(tmp_path, [LAYER, tokenizer]))
+
+    with safe_open(str(out), framework="pt") as f:
+        written = f.get_tensor("tokenizer_json")
+    assert written.dtype == torch.uint8
+    assert written.numpy().tobytes() == text
