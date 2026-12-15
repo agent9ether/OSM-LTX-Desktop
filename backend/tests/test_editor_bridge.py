@@ -116,6 +116,21 @@ def _echoing_window(backend: OsmBackend, received: list[dict[str, object]], stop
         backend.post(f"/api/editor-bridge/results/{command['id']}", {"ok": True, "result": command["args"]})
 
 
+def _start_window(
+    test_state: AppHandler, backend: OsmBackend, received: list[dict[str, object]], stop: threading.Event
+) -> threading.Thread:
+    """Start the echoing window and wait for its first poll, so the test's first command is not refused."""
+    window = threading.Thread(target=_echoing_window, args=(backend, received, stop), daemon=True)
+    window.start()
+    deadline = time.monotonic() + 5
+    while not test_state.editor_bridge.connected:
+        if time.monotonic() > deadline:
+            stop.set()
+            raise AssertionError("The stand-in window never connected to the editor bridge.")
+        time.sleep(0.01)
+    return window
+
+
 def test_add_media_from_a_generation_adds_its_outputs_and_refuses_an_unfinished_one(
     test_state: AppHandler, create_fake_model_files  # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
 ) -> None:
@@ -131,8 +146,7 @@ def test_add_media_from_a_generation_adds_its_outputs_and_refuses_an_unfinished_
     stop = threading.Event()
     with TestClient(create_app(handler=test_state)) as client:
         backend = OsmBackend(client, "http://testserver")
-        window = threading.Thread(target=_echoing_window, args=(backend, received, stop), daemon=True)
-        window.start()
+        window = _start_window(test_state, backend, received, stop)
         try:
             done = tools.generate_video(backend, prompt="waves on rocks", resolution="540p")
             finished = tools.wait_for_generation(backend, cast(str, done["id"]), timeout_seconds=20, max_wait_seconds=20)
@@ -157,8 +171,7 @@ def _run_with_window(test_state: AppHandler, work: Callable[[OsmBackend], object
     stop = threading.Event()
     with TestClient(create_app(handler=test_state)) as client:
         backend = OsmBackend(client, "http://testserver")
-        window = threading.Thread(target=_echoing_window, args=(backend, received, stop), daemon=True)
-        window.start()
+        window = _start_window(test_state, backend, received, stop)
         try:
             work(backend)
         finally:
