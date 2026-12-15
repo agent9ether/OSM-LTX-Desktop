@@ -424,6 +424,16 @@ export const sceneEventSchema = z.object({
 
 export const sceneTransitionValues = ['cut', 'dissolve', 'fade-black', 'fade-white'] as const
 
+// OSM: a ComfyUI video model (Wan, H3) for storyboard scenes, as the Videos page catalog lists it.
+// Absent or null: OSM's own LTX model.
+export const comfyVideoChoiceSchema = z.object({
+  name: z.string(),
+  family: z.string(),
+  source: z.string(),
+  label: z.string(),
+  fast: z.boolean().default(true),
+})
+
 export const sceneSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -447,6 +457,8 @@ export const sceneSchema = z.object({
   events: z.array(sceneEventSchema).default([]),
   // How this scene starts after the previous one; for the first scene, a fade from black or white.
   transition: z.enum(sceneTransitionValues).default('cut'),
+  // OSM: render this scene with a ComfyUI video model instead of the storyboard's choice. Null: the storyboard's.
+  videoModel: comfyVideoChoiceSchema.nullable().default(null),
   createdAt: z.number(),
 })
 
@@ -456,6 +468,8 @@ export const storyboardSettingsSchema = z.object({
   resolution: z.string().default('540p'),
   aspectRatio: z.string().default('16:9'),
   fps: z.number().default(24),
+  // OSM: the video model scenes render with. Null: OSM's own LTX model.
+  videoModel: comfyVideoChoiceSchema.nullable().default(null),
 })
 
 export const DEFAULT_STORYBOARD_SETTINGS = storyboardSettingsSchema.parse({})
@@ -525,6 +539,7 @@ export type ProjectTab = z.infer<typeof projectTabSchema>
 export type Scene = z.infer<typeof sceneSchema>
 export type SceneStatus = z.infer<typeof sceneSchema.shape.status>
 export type StoryboardSettings = z.infer<typeof storyboardSettingsSchema>
+export type ComfyVideoChoice = z.infer<typeof comfyVideoChoiceSchema>
 export type Ingredient = z.infer<typeof ingredientSchema>
 export type IngredientType = z.infer<typeof ingredientSchema.shape.type>
 export type IngredientImage = z.infer<typeof ingredientImageSchema>

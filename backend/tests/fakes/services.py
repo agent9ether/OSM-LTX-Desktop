@@ -1616,6 +1616,8 @@ class FakeComfyUIClient:
         self.cancelled: list[str] = []
         self.downloaded: list[tuple[ComfyOutputImage, str]] = []
         self.calls: list[str] = []
+        # The osm_free_vram add-on is installed in this ComfyUI.
+        self.free_models_installed = True
 
     def list_models(self, base_url: str, folder: str) -> tuple[str, ...]:
         if self.unreachable is not None:
@@ -1646,10 +1648,30 @@ class FakeComfyUIClient:
         self.calls.append("cancel")
         self.cancelled.append(prompt_id)
 
+    def free_models(self, base_url: str) -> bool:
+        self.calls.append("free_models")
+        return self.free_models_installed
+
+    def has_free_models(self, base_url: str) -> bool:
+        return self.free_models_installed
+
     def download(self, base_url: str, image: ComfyOutputImage, dest_path: str) -> None:
         self.calls.append("download")
         self.downloaded.append((image, dest_path))
         Path(dest_path).write_bytes(b"comfy image")
+
+
+class FakeComfyUIRestarter:
+    """Records ComfyUI restarts. ``error`` makes the next restart fail."""
+
+    def __init__(self) -> None:
+        self.restarts: list[tuple[str, str]] = []
+        self.error: str | None = None
+
+    def restart(self, script: str, base_url: str) -> None:
+        if self.error is not None:
+            raise ComfyUIError(self.error)
+        self.restarts.append((script, base_url))
 
 
 @dataclass
@@ -1667,6 +1689,7 @@ class FakeServices:
     url_downloader: FakeUrlDownloader = field(default_factory=FakeUrlDownloader)
     openjutsu_client: FakeOpenJutsuClient = field(default_factory=FakeOpenJutsuClient)
     comfyui_client: FakeComfyUIClient = field(default_factory=FakeComfyUIClient)
+    comfyui_restarter: FakeComfyUIRestarter = field(default_factory=FakeComfyUIRestarter)
     ltx_api_client: FakeLTXAPIClient = field(default_factory=FakeLTXAPIClient)
     zit_api_client: FakeZitAPIClient = field(default_factory=FakeZitAPIClient)
     fast_video_pipeline: FakeFastVideoPipeline = field(default_factory=FakeFastVideoPipeline)

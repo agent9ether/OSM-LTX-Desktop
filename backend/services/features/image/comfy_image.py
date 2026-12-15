@@ -27,6 +27,7 @@ from api_types import (
 from inference.errors import CapabilityFailedError
 from inference.interrupt import GenerationCancelledError
 from services.comfyui.comfyui_client import ComfyRun, ComfyUIClient, ComfyUIError
+from services.comfyui.graph import Graph, GraphBuilder as _Builder, output as _out
 from services.features.image.text_to_image import IMAGE_OUTPUT_PLAN
 from services.features.video.image_to_video import AssetResolver
 from services.features.video.job_common import model_from_spec, require_existing_asset
@@ -143,25 +144,6 @@ def family_defaults(text_encoders: Sequence[str]) -> list[ComfyImageFamilyDefaul
     return out
 
 
-Graph = dict[str, dict[str, object]]
-
-
-def _node(class_type: str, **inputs: object) -> dict[str, object]:
-    return {"class_type": class_type, "inputs": inputs}
-
-
-class _Builder:
-    def __init__(self) -> None:
-        self.graph: Graph = {}
-
-    def add(self, class_type: str, **inputs: object) -> list[object]:
-        node_id = str(len(self.graph) + 1)
-        self.graph[node_id] = _node(class_type, **inputs)
-        return [node_id, 0]
-
-
-def _out(ref: list[object], index: int) -> list[object]:
-    return [ref[0], index]
 
 
 def _load_unet(b: _Builder, params: ComfyImageParams) -> list[object]:

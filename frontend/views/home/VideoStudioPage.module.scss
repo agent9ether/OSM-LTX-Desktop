@@ -1,0 +1,19 @@
+// OSM: Videos page. Shares the Images page's layout (ImageStudioPage.module.scss); these are the extras.
+
+.video {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--semantic-bg-primary);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--semantic-fg-secondary);
+}
+
+.single {
+  grid-template-columns: 1fr;
+}

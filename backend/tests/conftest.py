@@ -11,6 +11,7 @@ import torch
 from app_factory import create_app
 from services.features.video.character_swap import CharacterSwapExecutor
 from services.features.image.comfy_image import ComfyImageExecutor
+from services.features.video.comfy_video import ComfyVideoExecutor
 from app_handler import ServiceBundle
 from api_types import (
     AudioToVideoParams,
@@ -183,6 +184,7 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
         url_downloader=fake_services.url_downloader,
         openjutsu_client=fake_services.openjutsu_client,
         comfyui_client=fake_services.comfyui_client,
+        comfyui_restarter=fake_services.comfyui_restarter,
         ltx_api_client=fake_services.ltx_api_client,
         zit_api_client=fake_services.zit_api_client,
         fast_video_pipeline_class=type(fake_services.fast_video_pipeline),
@@ -232,6 +234,14 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
                 client=lambda: fake_services.comfyui_client,
                 base_url=lambda: "http://127.0.0.1:8188",
                 pick_seed=lambda seed: 0 if seed is None else seed,
+            ),
+            # The real executor on the fake ComfyUI, so the queue checks Videos specs at create time.
+            "comfy-video": ComfyVideoExecutor(
+                store,
+                client=lambda: fake_services.comfyui_client,
+                base_url=lambda: "http://127.0.0.1:8188",
+                pick_seed=lambda seed: 0 if seed is None else seed,
+                free_ram_gb=lambda: 40.0,
             ),
         },
     )

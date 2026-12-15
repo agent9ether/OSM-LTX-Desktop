@@ -159,6 +159,20 @@ export const FIRST_CLASS_HOME_FEATURES = [
       typeLabel: "Images",
     },
   },
+  {
+    // OSM: the Wan and H3 video models in the user's ComfyUI (backend comfy_video.py).
+    id: "video-studio",
+    path: paths.videoStudio,
+    title: "Videos",
+    description: "Make clips with the Wan and H3 video models on this PC.",
+    fetcherTool: undefined,
+    listing: {
+      blurb:
+        "Pick a video model from your ComfyUI: Wan 2.2 and 2.1 image- and text-to-video, or MiniMax H3 with sound. Add a start frame, reference faces, LoRAs and a seed.",
+      categories: "Workflows",
+      typeLabel: "Videos",
+    },
+  },
   ...IC_LORA_HOME_FEATURES,
 ] as const satisfies readonly (HomeFeatureDefinitionShape & {
   readonly listing: HomeFeatureListing;
@@ -183,7 +197,7 @@ const HOME_FEATURE_SECTION_DEFINITIONS = [
   {
     id: "workflows",
     heading: "Workflows",
-    featureIds: ["text-to-video", "image-to-video", "keyframes", "audio-to-video", "image-studio"],
+    featureIds: ["text-to-video", "image-to-video", "keyframes", "audio-to-video", "image-studio", "video-studio"],
   },
   {
     id: "vfx",

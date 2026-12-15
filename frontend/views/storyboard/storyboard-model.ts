@@ -69,6 +69,7 @@ export function createScene(fields: Partial<Omit<Scene, 'id' | 'createdAt'>> = {
     versionReviews: [],
     events: [],
     transition: fields.transition ?? 'cut',
+    videoModel: fields.videoModel ?? null,
     id: makeId('scene'),
     createdAt: Date.now(),
   }
@@ -92,7 +93,7 @@ export function addScene(project: Project, scene: Scene, afterSceneId?: string |
   return touched(project, scenes)
 }
 
-export type SceneEdit = Partial<Pick<Scene, 'title' | 'act' | 'prompt' | 'dialog' | 'shotNotes' | 'status' | 'duration'>>
+export type SceneEdit = Partial<Pick<Scene, 'title' | 'act' | 'prompt' | 'dialog' | 'shotNotes' | 'status' | 'duration' | 'videoModel'>>
 
 export function updateScene(project: Project, sceneId: string, edit: SceneEdit): Project {
   findScene(project, sceneId)

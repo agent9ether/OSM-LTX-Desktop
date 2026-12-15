@@ -1,7 +1,8 @@
 /**
  * OSM: generating storyboard scenes through the backend's generation queue.
  *
- * ``queueSceneGeneration`` queues a text-to-video job for a scene and records it on the scene.
+ * ``queueSceneGeneration`` queues a text-to-video job for a scene and records it on the scene. A scene
+ * (or storyboard) set to a ComfyUI video model (Wan, H3) queues a ComfyUI video job instead.
  * ``collectFinishedScenes`` (run by SceneGenerationWatcher) attaches each finished job to its scene as
  * a new version, wherever the user is in the app, and records failures on the scene.
  */
@@ -21,6 +22,7 @@ import {
   sceneGenerationMode,
   snapDuration,
 } from './storyboard-model'
+import { comfySceneInputs, sceneVideoModel } from './storyboard-video'
 
 export interface StoryboardProjects {
   setProject: (id: string, project: Project) => void
@@ -39,6 +41,8 @@ const FAILURE_TEXT: Record<string, string> = {
   LTX_INVALID_API_KEY: 'The LTX API key was rejected.',
   LTX_API_PROMPT_EMBEDDING_FAILED: 'Cloud text encoding failed.',
   INTERRUPTED: 'The generation was interrupted.',
+  COMFYUI_UNAVAILABLE: 'ComfyUI is not reachable. Start ComfyUI, then try again.',
+  COMFYUI_LOW_MEMORY: 'Not enough free RAM for this ComfyUI video model. Close other programs, then try again.',
 }
 
 async function activeVideoModel(): Promise<Params['model']> {
@@ -72,6 +76,13 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
   if (!project) throw new StoryboardError(`No project '${projectId}'.`)
   const scene = findScene(project, sceneId)
   if (scene.pendingGenerationId) throw new StoryboardError(`Scene '${scene.title}' is already generating.`)
+  const comfy = sceneVideoModel(project, scene)
+  if (comfy) {
+    const created = await queueComfyScene(project, scene, comfy, startFramePath)
+    const latest = readProject(projectId) ?? project
+    projects.setProject(projectId, markGenerationStarted(latest, sceneId, created))
+    return created
+  }
   const settings = project.storyboard
   const mode = sceneGenerationMode(project, scene)
   const model = await activeVideoModel()
@@ -127,6 +138,45 @@ export async function queueSceneGeneration(projects: StoryboardProjects, project
   return created.data.id
 }
 
+/** Queue a scene on a ComfyUI video model. Returns the generation id. */
+async function queueComfyScene(project: Project, scene: Project['scenes'][number], choice: NonNullable<ReturnType<typeof sceneVideoModel>>, startFramePath?: string): Promise<string> {
+  const catalog = await ApiClient.getVideoStudioCatalog()
+  if (!catalog.ok) throw new StoryboardError(`Could not read ComfyUI's video models: ${catalog.error.message}`)
+  if (!catalog.data.comfyuiReachable) throw new StoryboardError(catalog.data.comfyuiError ?? 'ComfyUI is not reachable.')
+  const entry = catalog.data.models.find((candidate) => candidate.name === choice.name && candidate.source === choice.source)
+  if (!entry) throw new StoryboardError(`ComfyUI no longer has ${choice.label}. Pick another video model for this scene.`)
+  const defaults = catalog.data.families.find((family) => family.family === entry.family)
+  if (!defaults) throw new StoryboardError(`OSM does not know how to run ${choice.label}.`)
+  const inputs = comfySceneInputs(project, scene, defaults, startFramePath)
+  const [startId] = inputs.startFrame ? await importImages([inputs.startFrame]) : []
+  const referenceIds = await importImages(inputs.references)
+  const created = await ApiClient.createComfyVideo({
+    contract_version: 1,
+    params: {
+      prompt: scenePrompt(scene, project.ingredients),
+      negativePrompt: '',
+      soundPrompt: '',
+      model: entry.name,
+      family: entry.family,
+      source: entry.source,
+      loras: [],
+      fast: choice.fast,
+      width: inputs.width,
+      height: inputs.height,
+      durationSeconds: inputs.durationSeconds,
+      steps: null,
+      cfg: null,
+      seed: null,
+    },
+    inputs: {
+      startFrame: startId ? { assetId: startId } : null,
+      references: referenceIds.map((assetId) => ({ assetId })),
+    },
+  })
+  if (!created.ok) throw new StoryboardError(created.error.message)
+  return created.data.id
+}
+
 /** Put the scene's asset into an open editor too, so its auto-save does not drop the new version. */
 function syncOpenEditor(project: Project, assetId: string | null): void {
   const store = assetId ? getOpenEditor(project.id) : undefined
@@ -162,9 +212,13 @@ export async function collectFinishedScenes(projects: StoryboardProjects): Promi
       }
       const generation = fetched.data
       if (generation.status === 'failed' || generation.status === 'cancelled') {
+        // A ComfyUI video keeps ComfyUI's own reason, which says more than the code.
+        const comfyReason = generation.status === 'failed' && generation.feature === 'comfy-video'
+          ? await ApiClient.getVideoStudioFailure(generationId).then((r) => (r.ok ? r.data.message ?? null : null))
+          : null
         const text = generation.status === 'cancelled'
           ? 'The generation was cancelled.'
-          : FAILURE_TEXT[generation.error_code ?? ''] ?? `The generation failed (${generation.error_code ?? 'unknown error'}).`
+          : comfyReason ?? FAILURE_TEXT[generation.error_code ?? ''] ?? `The generation failed (${generation.error_code ?? 'unknown error'}).`
         const latest = readProject(projectId) ?? project
         projects.setProject(projectId, markGenerationFailed(latest, scene.id, generationId, text))
         continue

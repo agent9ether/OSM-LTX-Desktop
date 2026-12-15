@@ -192,6 +192,11 @@ export const HOME_FEATURE_MEDIA: Record<GalleryHomeFeatureId, HomeFeatureMedia> 
     previewUrl: ltx25NorthernGlowVideoUrl,
     posterUrl: ltx25NorthernGlowPosterUrl,
   },
+  // OSM: no ComfyUI-video clip of its own yet.
+  'video-studio': {
+    previewUrl: ltx25NorthernGlowVideoUrl,
+    posterUrl: ltx25NorthernGlowPosterUrl,
+  },
   ...({
     'cozy-felt': {
       previewUrl: cozyFeltDiscoverPreviewUrl,

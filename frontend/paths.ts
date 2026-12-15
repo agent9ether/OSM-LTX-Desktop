@@ -10,6 +10,8 @@ export const paths = {
   characterSwap: '/character-swap',
   // OSM: Images, every image model on this PC (Z-Image and the user's ComfyUI).
   imageStudio: '/images',
+  // OSM: Videos, the Wan and H3 video models in the user's ComfyUI.
+  videoStudio: '/videos',
   dayToNight: '/day-to-night',
   alphaGen: '/alpha-gen',
   deblur: '/deblur',

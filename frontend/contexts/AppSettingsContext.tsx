@@ -52,8 +52,12 @@ export interface AppSettings {
   useHelperGpu: boolean
   // OSM: Character Swap. Where the user's OpenJutsu app listens.
   openjutsuUrl: string
-  // The ComfyUI behind OpenJutsu; OSM asks it to free VRAM after each swap.
+  // The ComfyUI behind OpenJutsu and the Images and Videos pages.
   comfyuiUrl: string
+  // A script OSM runs with -Action Stop / -Action Start to restart ComfyUI after video jobs and swaps.
+  comfyuiRestartScript: string
+  // After a ComfyUI video or swap: keep the models loaded, free them with the add-on, or restart ComfyUI.
+  comfyuiRelease: 'keep' | 'free' | 'restart'
   // Which visual describer OpenJutsu runs: its own (8B, remote when set up) or Qwen3-VL 4B here.
   openjutsuDescriber: 'default' | 'small'
   nagScale: number
@@ -92,6 +96,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   useHelperGpu: true,
   openjutsuUrl: 'http://127.0.0.1:5190',
   comfyuiUrl: 'http://127.0.0.1:8188',
+  comfyuiRestartScript: '',
+  comfyuiRelease: 'keep',
   openjutsuDescriber: 'default',
   nagScale: 11,
   showNagStrengthControls: false,
@@ -183,6 +189,8 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     useHelperGpu: data.useHelperGpu ?? DEFAULT_APP_SETTINGS.useHelperGpu,
     openjutsuUrl: data.openjutsuUrl ?? DEFAULT_APP_SETTINGS.openjutsuUrl,
     comfyuiUrl: data.comfyuiUrl ?? DEFAULT_APP_SETTINGS.comfyuiUrl,
+    comfyuiRestartScript: data.comfyuiRestartScript ?? DEFAULT_APP_SETTINGS.comfyuiRestartScript,
+    comfyuiRelease: data.comfyuiRelease === 'free' || data.comfyuiRelease === 'restart' ? data.comfyuiRelease : 'keep',
     openjutsuDescriber: data.openjutsuDescriber === 'small' ? 'small' : DEFAULT_APP_SETTINGS.openjutsuDescriber,
     nagScale: data.nagScale ?? DEFAULT_APP_SETTINGS.nagScale,
     showNagStrengthControls:

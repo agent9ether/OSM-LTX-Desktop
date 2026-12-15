@@ -985,6 +985,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/generations/comfy-video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Create Comfy Video
+         * @description OSM: a video clip from one of the video models on the user's ComfyUI (Wan, H3).
+         */
+        post: operations["route_create_comfy_video_api_generations_comfy_video_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/generations/custom-lora": {
         parameters: {
             query?: never;
@@ -2186,6 +2206,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/video-studio/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Video Studio Catalog
+         * @description The ComfyUI video models and LoRAs the Videos page and storyboard can use now.
+         */
+        get: operations["route_video_studio_catalog_api_video_studio_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/video-studio/failures/{generation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Route Video Studio Failure
+         * @description Why a ComfyUI video failed, in ComfyUI's words.
+         */
+        get: operations["route_video_studio_failure_api_video_studio_failures__generation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/video-studio/free-comfyui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Free Comfyui
+         * @description Free ComfyUI's loaded models now (the osm_free_vram add-on, else a restart).
+         */
+        post: operations["route_free_comfyui_api_video_studio_free_comfyui_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2265,6 +2345,10 @@ export interface components {
             assistantProvider?: ("gemini" | "local") | null;
             /** Budgetmode */
             budgetMode?: ("brave" | "cautious") | null;
+            /** Comfyuirelease */
+            comfyuiRelease?: ("keep" | "free" | "restart") | null;
+            /** Comfyuirestartscript */
+            comfyuiRestartScript?: string | null;
             /** Comfyuiurl */
             comfyuiUrl?: string | null;
             /** Diffusionstagecacheenabled */
@@ -2864,6 +2948,128 @@ export interface components {
              */
             width: number;
         };
+        /** ComfyVideoFamilyDefaults */
+        ComfyVideoFamilyDefaults: {
+            /** Cfg */
+            cfg: number;
+            /** Durationseconds */
+            durationSeconds: number;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            /** Fastavailable */
+            fastAvailable: boolean;
+            /** Faststeps */
+            fastSteps: number;
+            /** Fps */
+            fps: number;
+            /** Hasaudio */
+            hasAudio: boolean;
+            /** Height */
+            height: number;
+            /** Label */
+            label: string;
+            /** Maxseconds */
+            maxSeconds: number;
+            /**
+             * References
+             * @enum {string}
+             */
+            references: "none" | "optional" | "required";
+            /**
+             * Startframe
+             * @enum {string}
+             */
+            startFrame: "none" | "optional" | "required";
+            /** Steps */
+            steps: number;
+            /** Usesnegativeprompt */
+            usesNegativePrompt: boolean;
+            /** Width */
+            width: number;
+        };
+        /** ComfyVideoInputs */
+        ComfyVideoInputs: {
+            /** References */
+            references?: components["schemas"]["InputAssetRef"][];
+            startFrame?: components["schemas"]["InputAssetRef"] | null;
+        };
+        /** ComfyVideoModelEntry */
+        ComfyVideoModelEntry: {
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            /** Label */
+            label: string;
+            /** Minfreeramgb */
+            minFreeRamGb: number;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "diffusion_models" | "unet_gguf";
+        };
+        /** ComfyVideoParams */
+        ComfyVideoParams: {
+            /** Cfg */
+            cfg?: number | null;
+            /**
+             * Durationseconds
+             * @default 5
+             */
+            durationSeconds: number;
+            /**
+             * Family
+             * @enum {string}
+             */
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            /**
+             * Fast
+             * @default true
+             */
+            fast: boolean;
+            /**
+             * Height
+             * @default 480
+             */
+            height: number;
+            /** Loras */
+            loras?: components["schemas"]["ImageLoraChoice"][];
+            /** Model */
+            model: string;
+            /**
+             * Negativeprompt
+             * @default
+             */
+            negativePrompt: string;
+            /** Prompt */
+            prompt: string;
+            /** Seed */
+            seed?: number | null;
+            /**
+             * Soundprompt
+             * @default
+             */
+            soundPrompt: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "diffusion_models" | "unet_gguf";
+            /** Steps */
+            steps?: number | null;
+            /**
+             * Width
+             * @default 832
+             */
+            width: number;
+        };
         /**
          * CreateAudioToVideoParams
          * @description Public non-media A2V inputs; the server derives inference frames from audio.
@@ -2955,6 +3161,16 @@ export interface components {
             contract_version: number;
             inputs?: components["schemas"]["ComfyImageInputs"];
             params: components["schemas"]["ComfyImageParams"];
+        };
+        /** CreateComfyVideoRequest */
+        CreateComfyVideoRequest: {
+            /**
+             * Contract Version
+             * @default 1
+             */
+            contract_version: number;
+            inputs?: components["schemas"]["ComfyVideoInputs"];
+            params: components["schemas"]["ComfyVideoParams"];
         };
         /**
          * CreateCustomLoraRequest
@@ -4143,6 +4359,13 @@ export interface components {
             p90_ms: number;
             /** Resolution */
             resolution: string;
+        };
+        /** FreeComfyUIResponse */
+        FreeComfyUIResponse: {
+            /** Freed */
+            freed: boolean;
+            /** Message */
+            message: string;
         };
         /** GeminiModelOptionPayload */
         GeminiModelOptionPayload: {
@@ -6864,6 +7087,17 @@ export interface components {
              */
             budgetMode: "brave" | "cautious";
             /**
+             * Comfyuirelease
+             * @default keep
+             * @enum {string}
+             */
+            comfyuiRelease: "keep" | "free" | "restart";
+            /**
+             * Comfyuirestartscript
+             * @default
+             */
+            comfyuiRestartScript: string;
+            /**
              * Comfyuiurl
              * @default http://127.0.0.1:8188
              */
@@ -7243,6 +7477,32 @@ export interface components {
             width: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * VideoStudioCatalogResponse
+         * @description What the Videos page and storyboard can run on ComfyUI now.
+         */
+        VideoStudioCatalogResponse: {
+            /** Comfyuierror */
+            comfyuiError?: string | null;
+            /** Comfyuireachable */
+            comfyuiReachable: boolean;
+            /** Comfyuiurl */
+            comfyuiUrl: string;
+            /** Families */
+            families: components["schemas"]["ComfyVideoFamilyDefaults"][];
+            /** Freeaddoninstalled */
+            freeAddonInstalled: boolean;
+            /** Freeramgb */
+            freeRamGb: number | null;
+            /** Loras */
+            loras: string[];
+            /** Models */
+            models: components["schemas"]["ComfyVideoModelEntry"][];
+            /** Releasemode */
+            releaseMode: string;
+            /** Restartscriptset */
+            restartScriptSet: boolean;
         };
         /** WallTimeEstimateResponse */
         WallTimeEstimateResponse: {
@@ -9955,6 +10215,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateComfyImageRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Generation"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_create_comfy_video_api_generations_comfy_video_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateComfyVideoRequest"];
             };
         };
         responses: {
@@ -12870,6 +13172,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UiPreferences"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_video_studio_catalog_api_video_studio_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoStudioCatalogResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_video_studio_failure_api_video_studio_failures__generation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageStudioFailureResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_free_comfyui_api_video_studio_free_comfyui_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreeComfyUIResponse"];
                 };
             };
             /** @description Client Error */

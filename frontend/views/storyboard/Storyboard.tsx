@@ -19,6 +19,8 @@ import {
   type SceneStatus,
 } from '../../types/project-model'
 import { queueSceneGeneration } from './scene-generation'
+import { VideoModelSelect } from './VideoModelSelect'
+import { sceneVideoModel } from './storyboard-video'
 import { queueSceneCharacterSwap, swappableCharacters } from './scene-swap'
 import {
   INGREDIENT_TYPE_LABEL,
@@ -330,6 +332,9 @@ export function Storyboard({ project }: { project: Project }) {
               onChange={(event) => edit((latest) => ({ ...latest, storyboard: { ...latest.storyboard, aspectRatio: event.target.value } }))}>
               {ASPECT_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
+            <VideoModelSelect className={styles.select} ariaLabel="Video model" emptyLabel="Model: OSM (LTX)"
+              value={project.storyboard.videoModel ?? null}
+              onChange={(videoModel) => edit((latest) => ({ ...latest, storyboard: { ...latest.storyboard, videoModel } }))} />
             <button type="button" className={layout === 'grid' ? styles.toggleOn : styles.toggle} aria-label="Grid view" onClick={() => setLayout('grid')}><LayoutGrid size={16} /></button>
             <button type="button" className={layout === 'list' ? styles.toggleOn : styles.toggle} aria-label="List view" onClick={() => setLayout('list')}><List size={16} /></button>
             {missing.length > 0 ? (
@@ -474,7 +479,15 @@ export function Storyboard({ project }: { project: Project }) {
               ))}
             </select>
           </label>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>Video model</span>
+            <VideoModelSelect className={styles.select} ariaLabel="Video model for this scene"
+              emptyLabel={`Same as storyboard (${project.storyboard.videoModel?.label ?? 'OSM (LTX)'})`}
+              value={selected.videoModel ?? null} onChange={(videoModel) => editScene(selected.id, { videoModel })} />
+          </label>
           <p className={styles.muted} data-testid="scene-generation-mode">{(() => {
+            const comfyModel = sceneVideoModel(project, selected)
+            if (comfyModel) return `Renders with ${comfyModel.label} on ComfyUI, from the start frame and linked ingredient images it can use.`
             const mode = sceneGenerationMode(project, selected)
             if (mode.kind === 'start-frame') return 'Generates image-to-video from the start frame.'
             if (mode.kind === 'ingredients') {

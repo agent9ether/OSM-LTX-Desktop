@@ -25,7 +25,7 @@ const registryKeysMatch: Expect<
   Equal<keyof HomeFeatureRegistry, HomeFeatureId>
 > = true;
 // OSM: Character Swap is Desktop only (it drives the OpenJutsu app on the desktop computer).
-type DesktopOnlyHomeFeatureId = "character-swap" | "image-studio";
+type DesktopOnlyHomeFeatureId = "character-swap" | "image-studio" | "video-studio";
 const currentRemoteIdsMatch: Expect<
   Equal<RemoteHomeFeatureId, Exclude<HomeFeatureId, DesktopOnlyHomeFeatureId>>
 > = true;
@@ -80,6 +80,7 @@ const optOutRegistry = {
   "custom-lora": { screen: HostStub, remote: false },
   "character-swap": { screen: HostStub, remote: false },
   "image-studio": { screen: HostStub, remote: false },
+  "video-studio": { screen: HostStub, remote: false },
 } as const satisfies Record<HomeFeatureId, HomeFeatureHostEntry>;
 
 const optOutOmitsDesktopOnly: Expect<

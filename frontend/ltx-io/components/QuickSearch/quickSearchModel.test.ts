@@ -41,7 +41,7 @@ describe("quickSearchModel", () => {
     const workflows = sections.find((section) => section.id === "workflows");
     assert.deepEqual(
       workflows?.features.map((feature) => feature.id),
-      ["text-to-video", "image-to-video", "keyframes", "audio-to-video", "image-studio"],
+      ["text-to-video", "image-to-video", "keyframes", "audio-to-video", "image-studio", "video-studio"],
     );
     const postProduction = sections.find((section) => section.id === "post-production");
     assert.deepEqual(
