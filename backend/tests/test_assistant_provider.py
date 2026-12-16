@@ -1,6 +1,6 @@
 import asyncio
 import json
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
@@ -18,7 +18,7 @@ def local_server(status=200):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            requests.append((self.path, self.headers["Authorization"], payload))
+            requests.append((self.path, self.headers.get("Authorization"), payload))
             message = {"role": "assistant", "content": "Finished"}
             if len(requests) == 1:
                 message = {"role": "assistant", "content": None, "tool_calls": [
@@ -109,3 +109,84 @@ def test_assistant_settings_survive_reload_and_unrelated_updates(client, test_st
 def test_cloud_model_tags_are_not_a_local_option(client):
     response = client.post("/api/settings", json={"assistantLocalModel": "qwen3.5:cloud"})
     assert response.status_code == 422
+
+
+# ---- OSM: the "server" provider (LM Studio or another OpenAI-compatible server) ------------------
+
+
+@contextmanager
+def _reservations():
+    entered = []
+
+    @asynccontextmanager
+    async def reserve():
+        entered.append(True)
+        yield
+
+    yield entered, reserve
+
+
+def _server_provider(tmp_path, reserve=None):
+    # The runtime points nowhere: a server turn must not start or use it.
+    runtime = FakeLlamaRuntime(tmp_path, "http://127.0.0.1:9/v1")
+    return runtime, DesktopAssistantProvider(
+        runtime, lambda _: tmp_path / "model.gguf", projector_path=lambda _: tmp_path / "mmproj.gguf",
+        reserve_generation=reserve,
+    )
+
+
+def _run_tool_loop(provider, *, api_key, base_url, calls):
+    async def check():
+        async with provider.create_model(provider="server", model="org/qwen3-27b", api_key=api_key, base_url=base_url) as model:
+            agent = Agent(model)
+
+            @agent.tool_plain
+            def read_value() -> int:
+                calls.append(True)
+                return 42
+
+            return (await agent.run("Read the value.")).output
+
+    return asyncio.run(check())
+
+
+def test_server_turn_goes_to_the_configured_address_with_the_chosen_model(tmp_path):
+    """Bug: a server turn goes somewhere else (the built-in runtime) or names the wrong model."""
+    with local_server() as (url, requests):
+        runtime, provider = _server_provider(tmp_path)
+        _run_tool_loop(provider, api_key="", base_url=url, calls=[])
+
+    assert requests and all(path == "/v1/chat/completions" for path, _, _ in requests)
+    assert {payload["model"] for _, _, payload in requests} == {"org/qwen3-27b"}
+    assert not runtime.active
+
+
+def test_server_key_is_sent_as_bearer_and_a_blank_key_sends_no_header(tmp_path):
+    """Bug: the server's API key is not sent, or a blank key still sends an Authorization header."""
+    with local_server() as (url, with_key):
+        _run_tool_loop(_server_provider(tmp_path)[1], api_key="lm-secret", base_url=url, calls=[])
+    with local_server() as (url, without_key):
+        _run_tool_loop(_server_provider(tmp_path)[1], api_key="", base_url=url, calls=[])
+
+    assert {auth for _, auth, _ in with_key} == {"Bearer lm-secret"}
+    assert {auth for _, auth, _ in without_key} == {None}
+
+
+def test_server_turn_takes_no_gpu_reservation(tmp_path):
+    """Bug: a model running on another PC still blocks video generation while it thinks."""
+    with local_server() as (url, _), _reservations() as (entered, reserve):
+        _run_tool_loop(_server_provider(tmp_path, reserve)[1], api_key="", base_url=url, calls=[])
+
+    assert entered == []
+
+
+def test_server_tool_calls_run_and_their_results_go_back(tmp_path):
+    """Bug: a tool call from the server model is not run, or its result never reaches the model."""
+    calls: list[bool] = []
+    with local_server() as (url, requests):
+        output = _run_tool_loop(_server_provider(tmp_path)[1], api_key="", base_url=url, calls=calls)
+
+    assert calls == [True]
+    assert output == "Finished"
+    tool_messages = [m for m in requests[1][2]["messages"] if m["role"] == "tool"]
+    assert [m["content"] for m in tool_messages] == ["42"]

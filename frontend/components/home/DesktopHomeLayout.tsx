@@ -131,6 +131,7 @@ function DesktopHomeLayoutBody({
         localModel: settings.assistantLocalModel,
         geminiModel: settings.geminiModel,
         hasGeminiApiKey: settings.hasGeminiApiKey,
+        serverModel: settings.assistantServerModel,
         select: selectAssistant,
         switching: assistantSelectionPending,
         openSettings: (fix?: "geminiKey" | "localModel") =>

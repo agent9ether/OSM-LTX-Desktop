@@ -267,7 +267,8 @@
               {
                 "enum": [
                   "gemini",
-                  "local"
+                  "local",
+                  "server"
                 ],
                 "type": "string"
               },
@@ -276,6 +277,39 @@
               }
             ],
             "title": "Assistantprovider"
+          },
+          "assistantServerApiKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantserverapikey"
+          },
+          "assistantServerModel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantservermodel"
+          },
+          "assistantServerUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantserverurl"
           },
           "budgetMode": {
             "anyOf": [
@@ -936,7 +970,8 @@
               {
                 "enum": [
                   "gemini",
-                  "local"
+                  "local",
+                  "server"
                 ],
                 "type": "string"
               },
@@ -1140,7 +1175,8 @@
               {
                 "enum": [
                   "gemini",
-                  "local"
+                  "local",
+                  "server"
                 ],
                 "type": "string"
               },
@@ -1204,7 +1240,8 @@
               {
                 "enum": [
                   "gemini",
-                  "local"
+                  "local",
+                  "server"
                 ],
                 "type": "string"
               },
@@ -1238,6 +1275,11 @@
             "title": "Has Gemini Api Key",
             "type": "boolean"
           },
+          "has_server_api_key": {
+            "default": false,
+            "title": "Has Server Api Key",
+            "type": "boolean"
+          },
           "local_model": {
             "const": "qwen3.5:9b",
             "title": "Local Model",
@@ -1246,9 +1288,20 @@
           "provider": {
             "enum": [
               "gemini",
-              "local"
+              "local",
+              "server"
             ],
             "title": "Provider",
+            "type": "string"
+          },
+          "server_model": {
+            "default": "",
+            "title": "Server Model",
+            "type": "string"
+          },
+          "server_url": {
+            "default": "",
+            "title": "Server Url",
             "type": "string"
           }
         },
@@ -1280,16 +1333,70 @@
           "provider": {
             "enum": [
               "gemini",
-              "local"
+              "local",
+              "server"
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "server_api_key": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Api Key"
+          },
+          "server_model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Model"
+          },
+          "server_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Url"
           }
         },
         "required": [
           "provider"
         ],
         "title": "AssistantSelectionRequest",
+        "type": "object"
+      },
+      "AssistantServerModelsResponse": {
+        "description": "OSM: the models an OpenAI-compatible assistant server offers (its /models list).",
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "AssistantServerModelsResponse",
         "type": "object"
       },
       "AssistantTurnRequest": {
@@ -1324,7 +1431,8 @@
               {
                 "enum": [
                   "gemini",
-                  "local"
+                  "local",
+                  "server"
                 ],
                 "type": "string"
               },
@@ -14135,9 +14243,20 @@
             "default": "gemini",
             "enum": [
               "gemini",
-              "local"
+              "local",
+              "server"
             ],
             "title": "Assistantprovider",
+            "type": "string"
+          },
+          "assistantServerModel": {
+            "default": "",
+            "title": "Assistantservermodel",
+            "type": "string"
+          },
+          "assistantServerUrl": {
+            "default": "",
+            "title": "Assistantserverurl",
             "type": "string"
           },
           "budgetMode": {
@@ -14183,6 +14302,11 @@
             "default": "",
             "title": "Geminimodel",
             "type": "string"
+          },
+          "hasAssistantServerApiKey": {
+            "default": false,
+            "title": "Hasassistantserverapikey",
+            "type": "boolean"
           },
           "hasFalApiKey": {
             "default": false,
@@ -16746,6 +16870,65 @@
           }
         },
         "summary": "Set Assistant Selection",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/server-models": {
+      "get": {
+        "operationId": "assistant_server_models_api_assistant_server_models_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantServerModelsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Assistant Server Models",
         "tags": [
           "assistant"
         ]

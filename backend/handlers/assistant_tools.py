@@ -24,7 +24,7 @@ from api_types import (
     CreateIcLoraRecipeRequest, CreateIcLoraSheetRequest, CreateImageToVideoRequest, CreateLoraRecipeRequest, CreateRetakeRequest,
     CreateTextToVideoRequest, DownloadedLocalVideoGenerationModelSpecItem,
     DownloadSpec, ExtendInputs, ExtendParams, Generation, GenerationErrorCode, GenerationStatus, IC_LORA_SHEET_MAX_IMAGES,
-    IcLoraCatalogItem, IcLoraListResponse, IcLoraRecipeInputs, IcLoraVideoRecipeParams, IcLoraSheetInputs, IcLoraSheetParams,
+    IcLoraCatalogItem, IcLoraListResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, IcLoraRecipeInputs, IcLoraVideoRecipeParams, IcLoraSheetInputs, IcLoraSheetParams,
     ImageToVideoInputs, ImageToVideoParams,
     InputAssetRef, LoraRecipeInputs, LoraRecipeParams, LoraListResponse, LTXVideoGenerationResolutionSpec,
     LTXVideoGenResolution, MediaKind, OfferingId, Origin, PromptProvenance,
@@ -166,6 +166,9 @@ class AssistantDeps:
     default_model: Callable[[], OfferingId | None]
     loras: Callable[[], LoraListResponse]
     ic_loras: Callable[[], IcLoraListResponse]
+    # OSM: the Images page's catalog and which Z-Image provider can run, for the image tools.
+    image_catalog: Callable[[], ImageStudioCatalogResponse]
+    image_status: Callable[[], ImageGenerationStatusResponse]
     # False when the run was stopped or deleted, so nothing was saved.
     save: Callable[[], bool]
     check_stopped: Callable[[], None]
@@ -215,6 +218,7 @@ async def execute_tool(ctx: RunContext[AssistantDeps], *, call: ToolCallPart, to
         "retry_interrupted_generation": "Retrying the video",
         "retry_failed_job": "Retrying the video",
         "extract_frame": "Extracting a frame", "run_ingredients": "Queueing an Ingredients video",
+        "list_image_models": "Checking image models", "generate_image": "Queueing an image",
     }
     ctx.deps.progress(labels.get(call.tool_name, "Working"))
     worker = asyncio.ensure_future(handler(args))
@@ -1044,3 +1048,9 @@ def retry_failed_job(ctx: RunContext[AssistantDeps], generation_id: str) -> Assi
     generation = deps.generations.retry_generation(generation.id)
     _cancel_if_stopped(deps, generation)
     _defer(generation)
+
+
+# OSM: shared with the image tools in handlers/assistant_image_tools.py.
+submit_job = _submit
+prompt_provenance = _provenance
+listed = _listed

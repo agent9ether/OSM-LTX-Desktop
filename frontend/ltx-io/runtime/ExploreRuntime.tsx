@@ -103,7 +103,7 @@ export type ExploreApi = Pick<
   | "listAssistantModels"
 >;
 
-export type ExploreAssistantProvider = "gemini" | "local";
+export type ExploreAssistantProvider = "gemini" | "local" | "server";
 export type ExploreAssistantLocalModel =
   ApiSuccessOf<"getAssistantSelection">["local_model"];
 
@@ -116,6 +116,8 @@ export type ExploreAssistantSettings = {
   localModel: ExploreAssistantLocalModel;
   geminiModel: string;
   hasGeminiApiKey: boolean;
+  /** OSM: the model the assistant server is set to, empty until it is set up in Settings. */
+  serverModel: string;
   select: (
     provider: ExploreAssistantProvider,
     localModel?: ExploreAssistantLocalModel,

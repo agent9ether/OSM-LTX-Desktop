@@ -92,6 +92,11 @@ def _refusal(blocker: ImageProviderBlocker) -> HTTPError:
     assert_never(blocker)
 
 
+def refusal_message(blocker: ImageProviderBlocker) -> str:
+    """What the user is told when a provider cannot run, for listings that report it before a job is made."""
+    return _refusal(blocker).detail
+
+
 def resolve_text_to_image_params(
     params: TextToImageParams, status: ImageGenerationStatusResponse
 ) -> TextToImageStoredParams:

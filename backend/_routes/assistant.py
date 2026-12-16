@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantModelDownloadRequest, AssistantModelsResponse, AssistantQueueRequest,
-    AssistantSelection, AssistantSelectionRequest, AssistantTurnRequest, AssistantTurnResponse, StatusResponse,
+    AssistantSelection, AssistantSelectionRequest, AssistantServerModelsResponse, AssistantTurnRequest, AssistantTurnResponse, StatusResponse,
 )
 from app_handler import AppHandler
 from remote.pairing import AuthenticatedDevice, RemotePairing
@@ -72,9 +72,21 @@ def assistant_selection(handler: AppHandler = Depends(get_state_service)) -> Ass
 
 
 @router.put("/selection", response_model=AssistantSelection)
-@phone_assistant_router.put("/selection", response_model=AssistantSelection)
 def set_assistant_selection(req: AssistantSelectionRequest, handler: AppHandler = Depends(get_state_service)) -> AssistantSelection:
     return handler.assistant.set_selection(req)
+
+
+@phone_assistant_router.put("/selection", response_model=AssistantSelection)
+def set_assistant_selection_from_phone(
+    req: AssistantSelectionRequest, handler: AppHandler = Depends(get_state_service)
+) -> AssistantSelection:
+    # OSM: a phone may pick the server provider Desktop set up, but not point it at another address.
+    return handler.assistant.set_selection(req.model_copy(update={"server_url": None, "server_model": None, "server_api_key": None}))
+
+
+@router.get("/server-models", response_model=AssistantServerModelsResponse)
+def assistant_server_models(url: str | None = None, handler: AppHandler = Depends(get_state_service)) -> AssistantServerModelsResponse:
+    return handler.assistant.server_models(url)
 
 
 @router.get("/models", response_model=AssistantModelsResponse)

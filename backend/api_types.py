@@ -91,6 +91,8 @@ from inference.types import (
 
 NonEmptyPrompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 LocalAssistantModel = Literal["qwen3.5:9b"]
+# OSM: "server" is an OpenAI-compatible server such as LM Studio, possibly on another computer.
+AssistantProviderKind = Literal["gemini", "local", "server"]
 
 
 class NagParams(BaseModel):
@@ -2640,7 +2642,7 @@ class AssistantTurnRequest(BaseModel):
     conversation_id: str = Field(pattern=_UUID_PATTERN)
     text: NonEmptyPrompt = Field(max_length=12000)
     asset_ids: list[str] = Field(default_factory=list, max_length=ASSISTANT_LIMITS.attachments)
-    provider: Literal["gemini", "local"] | None = None
+    provider: AssistantProviderKind | None = None
     model: str | None = None
     # Set by the route, never the client: which app the user sent from, for generation analytics.
     origin: SkipJsonSchema[Literal["desktop", "remote"]] = "desktop"
@@ -2657,7 +2659,7 @@ class AssistantTurnResponse(BaseModel):
 class AssistantConversationTurn(BaseModel):
     request: AssistantTurnRequest
     response: AssistantTurnResponse | None
-    provider: Literal["gemini", "local"] | None = None
+    provider: AssistantProviderKind | None = None
     model: str = ""
     # Without a response, False means the turn failed and can be resent unchanged.
     running: bool = False
@@ -2670,7 +2672,7 @@ class AssistantQueueRequest(BaseModel):
     id: str = Field(pattern=_UUID_PATTERN)
     text: NonEmptyPrompt = Field(max_length=12000)
     asset_ids: list[str] = Field(default_factory=list, max_length=ASSISTANT_LIMITS.attachments)
-    provider: Literal["gemini", "local"] | None = None
+    provider: AssistantProviderKind | None = None
     model: str | None = None
 
 
@@ -2678,7 +2680,7 @@ class AssistantQueuedMessage(BaseModel):
     id: str
     text: str
     asset_ids: list[str]
-    provider: Literal["gemini", "local"] | None = None
+    provider: AssistantProviderKind | None = None
     model: str | None = None
     # Why it could not start on its last attempt; the chat is on hold until it is released or removed.
     error: str | None = None
@@ -2701,10 +2703,14 @@ class AssistantConversationSummary(BaseModel):
 class AssistantSelection(BaseModel):
     """The Desktop's assistant choice, readable by Remote, which cannot open Settings."""
 
-    provider: Literal["gemini", "local"]
+    provider: AssistantProviderKind
     local_model: LocalAssistantModel
     gemini_model: str
     has_gemini_api_key: bool
+    # OSM: an OpenAI-compatible server (LM Studio, llama.cpp) on this or another computer.
+    server_url: str = ""
+    server_model: str = ""
+    has_server_api_key: bool = False
 
 
 class AssistantSelectionRequest(BaseModel):
@@ -2712,8 +2718,18 @@ class AssistantSelectionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["gemini", "local"]
+    provider: AssistantProviderKind
     local_model: LocalAssistantModel | None = None
+    # OSM: "server" settings. None keeps the saved value; an empty api key removes it.
+    server_url: str | None = Field(default=None, max_length=500)
+    server_model: str | None = Field(default=None, max_length=200)
+    server_api_key: str | None = Field(default=None, max_length=500)
+
+
+class AssistantServerModelsResponse(BaseModel):
+    """OSM: the models an OpenAI-compatible assistant server offers (its /models list)."""
+
+    models: list[str]
 
 
 class AssistantProgress(BaseModel):

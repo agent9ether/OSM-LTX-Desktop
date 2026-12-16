@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { resetBackendCredentials } from '../lib/backend'
 import { ApiClient, type ApiSuccessOf } from '../lib/api-client'
+import { assistantSelectionRequest, type AssistantServerChoice } from '../lib/assistant-server'
 
 type AssistantSelection = ApiSuccessOf<'getAssistantSelection'>
 import { useRemoteStatus } from '../hooks/use-remote-status'
@@ -31,6 +32,10 @@ export interface AppSettings {
   geminiModel: string
   assistantProvider: BackendSettings['assistantProvider']
   assistantLocalModel: BackendSettings['assistantLocalModel']
+  // OSM: the "server" assistant (LM Studio or another OpenAI-compatible server).
+  assistantServerUrl: string
+  assistantServerModel: string
+  hasAssistantServerApiKey: boolean
   useLocalTextEncoder: boolean
   promptCacheSize: number
   promptEnhancerEnabled: boolean
@@ -85,6 +90,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   geminiModel: '',
   assistantProvider: 'gemini',
   assistantLocalModel: 'qwen3.5:9b',
+  assistantServerUrl: '',
+  assistantServerModel: '',
+  hasAssistantServerApiKey: false,
   useLocalTextEncoder: false,
   promptCacheSize: 1,
   promptEnhancerEnabled: true,
@@ -118,7 +126,11 @@ interface AppSettingsContextValue {
   updateSettings: (patch: Partial<AppSettings> | ((prev: AppSettings) => AppSettings)) => void
   refreshSettings: () => Promise<void>
   /** Sets the assistant model Desktop Settings and both composers share. */
-  selectAssistant: (provider: AppSettings['assistantProvider'], localModel?: AppSettings['assistantLocalModel']) => Promise<void>
+  selectAssistant: (
+    provider: AppSettings['assistantProvider'],
+    localModel?: AppSettings['assistantLocalModel'],
+    server?: AssistantServerChoice,
+  ) => Promise<void>
   /** True while a selectAssistant save is in flight; a send now would use the previous model. */
   assistantSelectionPending: boolean
   saveLtxApiKey: (value: string) => Promise<void>
@@ -177,6 +189,9 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     geminiModel: data.geminiModel ?? DEFAULT_APP_SETTINGS.geminiModel,
     assistantProvider: data.assistantProvider ?? DEFAULT_APP_SETTINGS.assistantProvider,
     assistantLocalModel: data.assistantLocalModel ?? DEFAULT_APP_SETTINGS.assistantLocalModel,
+    assistantServerUrl: data.assistantServerUrl ?? DEFAULT_APP_SETTINGS.assistantServerUrl,
+    assistantServerModel: data.assistantServerModel ?? DEFAULT_APP_SETTINGS.assistantServerModel,
+    hasAssistantServerApiKey: data.hasAssistantServerApiKey ?? DEFAULT_APP_SETTINGS.hasAssistantServerApiKey,
     useLocalTextEncoder: data.useLocalTextEncoder ?? DEFAULT_APP_SETTINGS.useLocalTextEncoder,
     promptCacheSize: data.promptCacheSize ?? DEFAULT_APP_SETTINGS.promptCacheSize,
     promptEnhancerEnabled: data.promptEnhancerEnabled ?? DEFAULT_APP_SETTINGS.promptEnhancerEnabled,
@@ -421,6 +436,10 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         geminiModel: _f,
         assistantProvider: _g,
         assistantLocalModel: _h,
+        // OSM: saved through selectAssistant, like the provider.
+        assistantServerUrl: _s1,
+        assistantServerModel: _s2,
+        hasAssistantServerApiKey: _s3,
         ...syncPayload
       } = settings
       void ApiClient.updateSettings(syncPayload).then((result) => {
@@ -491,9 +510,20 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
 
   const applyAssistantSelection = useCallback((selection: AssistantSelection) => {
     setSettings((prev) =>
-      prev.assistantProvider === selection.provider && prev.assistantLocalModel === selection.local_model
+      prev.assistantProvider === selection.provider &&
+      prev.assistantLocalModel === selection.local_model &&
+      prev.assistantServerUrl === selection.server_url &&
+      prev.assistantServerModel === selection.server_model &&
+      prev.hasAssistantServerApiKey === selection.has_server_api_key
         ? prev
-        : { ...prev, assistantProvider: selection.provider, assistantLocalModel: selection.local_model },
+        : {
+            ...prev,
+            assistantProvider: selection.provider,
+            assistantLocalModel: selection.local_model,
+            assistantServerUrl: selection.server_url ?? '',
+            assistantServerModel: selection.server_model ?? '',
+            hasAssistantServerApiKey: selection.has_server_api_key ?? false,
+          },
     )
   }, [])
 
@@ -503,13 +533,17 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [assistantSelectionPending, setAssistantSelectionPending] = useState(false)
   const latestAssistantSelect = useRef(0)
 
-  const selectAssistant = useCallback(async (provider: AppSettings['assistantProvider'], localModel?: AppSettings['assistantLocalModel']) => {
+  const selectAssistant = useCallback(async (
+    provider: AppSettings['assistantProvider'],
+    localModel?: AppSettings['assistantLocalModel'],
+    server?: AssistantServerChoice,
+  ) => {
     const id = ++latestAssistantSelect.current
     assistantSelectionVersion.current += 1
     assistantSelectsPending.current += 1
     setAssistantSelectionPending(true)
     try {
-      const result = await ApiClient.setAssistantSelection({ provider, local_model: localModel ?? null })
+      const result = await ApiClient.setAssistantSelection(assistantSelectionRequest(provider, localModel, server))
       if (!result.ok) throw new Error(result.error.message)
       if (id === latestAssistantSelect.current) applyAssistantSelection(result.data)
     } finally {

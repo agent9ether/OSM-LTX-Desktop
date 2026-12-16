@@ -403,6 +403,14 @@ export function createApiClient(fetchImpl: BackendFetch) {
     },
     getAssistantSelection: makeEndpointClient(fetchImpl, '/api/assistant/selection', 'get'),
     setAssistantSelection: makeEndpointClient(fetchImpl, '/api/assistant/selection', 'put'),
+
+    /** OSM: the models an assistant server offers; also tests the address. */
+    listAssistantServerModels(
+      query?: QueryFor<'/api/assistant/server-models', 'get'>,
+    ): Promise<EndpointResult<'/api/assistant/server-models', 'get'>> {
+      const path = `/api/assistant/server-models${buildQueryString(query as Record<string, unknown>)}`
+      return requestEndpointResult(fetchImpl, '/api/assistant/server-models', 'get', [] as const, undefined, path)
+    },
     listAssistantModels: makeEndpointClient(fetchImpl, '/api/assistant/models', 'get'),
     downloadAssistantModel: makeEndpointClient(fetchImpl, '/api/assistant/models/download', 'post'),
     deleteAssistantModel: makeEndpointClient(fetchImpl, '/api/assistant/models/delete', 'post'),

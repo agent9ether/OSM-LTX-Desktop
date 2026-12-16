@@ -1360,3 +1360,100 @@ def test_stop_during_model_call_blocks_later_tools_and_concurrent_resume(client,
     assert client.post(f"{url}/continue").json()["status"] == "stopped"
     jobs = test_state.queued_generations.list_generations()
     assert len(jobs) == 1 and jobs[0].status == "cancelled"
+
+
+# ---- OSM: the "server" assistant (LM Studio or another OpenAI-compatible server) ----------------
+
+_SERVER = {"server_url": "http://127.0.0.1:1234/v1", "server_model": "org/qwen3-27b"}
+
+
+@pytest.mark.parametrize("missing", ["server_url", "server_model"])
+def test_server_choice_without_address_or_model_is_refused(client, test_state, missing):
+    """Bug: "server" is saved without an address or model, so every message fails later."""
+    body = {"provider": "server", **{k: v for k, v in _SERVER.items() if k != missing}}
+
+    response = client.put("/api/assistant/selection", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == {"server_url": "ASSISTANT_SERVER_URL_MISSING", "server_model": "ASSISTANT_SERVER_MODEL_MISSING"}[missing]
+    assert test_state.state.app_settings.assistant_provider != "server"
+
+
+@pytest.mark.parametrize("url", ["ftp://192.168.0.76:1234/v1", "http://", "192.168.0.76:1234", "http://host:99999/v1"])
+def test_server_address_that_is_not_http_with_a_host_is_refused(client, test_state, url):
+    """Bug: an address that is not http(s) or has no host is saved and requests go somewhere unexpected."""
+    response = client.put("/api/assistant/selection", json={**_SERVER, "provider": "server", "server_url": url})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "ASSISTANT_SERVER_URL_INVALID"
+    assert test_state.state.app_settings.assistant_server_url == ""
+
+
+def test_selection_returns_the_saved_server_and_hides_the_key(client, test_state):
+    """Bug: Settings shows the server address and model blank after a reload, or the key leaks back."""
+    saved = client.put("/api/assistant/selection", json={**_SERVER, "provider": "server", "server_api_key": "lm-secret"})
+    assert saved.status_code == 200, saved.text
+
+    selection = client.get("/api/assistant/selection").json()
+
+    assert (selection["provider"], selection["server_url"], selection["server_model"]) == ("server", *_SERVER.values())
+    assert selection["has_server_api_key"] is True
+    assert "lm-secret" not in client.get("/api/assistant/selection").text + client.get("/api/settings").text
+    assert test_state.state.app_settings.assistant_server_api_key == "lm-secret"
+
+
+def test_server_turn_opens_the_saved_address_and_model(client, test_state, fake_services):
+    """Bug: a server turn is sent to another address or with another model than the ones saved."""
+    assert client.put("/api/assistant/selection", json={**_SERVER, "provider": "server", "server_api_key": "k"}).status_code == 200
+    fake_services.assistant_provider.responses.append(say("Hello from LM Studio."))
+
+    response = client.post("/api/assistant/turn", json=request_body("Hello"))
+
+    assert response.status_code == 200, response.text
+    assert fake_services.assistant_provider.opened[-1] == ("server", "org/qwen3-27b", "http://127.0.0.1:1234/v1", "k")
+
+
+def test_unreachable_server_fails_with_a_message_that_says_so(client, test_state, fake_services):
+    """Bug: when the server is down the run hangs or fails with a generic error."""
+    assert client.put("/api/assistant/selection", json={**_SERVER, "provider": "server"}).status_code == 200
+    fake_services.assistant_provider.responses.append(APIConnectionError(request=httpx.Request("POST", "http://127.0.0.1:1234/v1")))
+
+    response = client.post("/api/assistant/turn", json=request_body("Hello"))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "ASSISTANT_SERVER_UNAVAILABLE"
+    assert "could not reach the assistant server" in response.json()["message"]
+
+
+def test_server_model_list_comes_from_the_server_and_a_dead_server_is_a_clear_error(client):
+    """Bug: the model list does not return the server's models, or an unreachable server is a 500."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Models(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = json.dumps({"object": "list", "data": [{"id": "org/qwen3-27b"}, {"id": "gemma-3-12b"}]}).encode()
+            self.send_response(200 if self.path == "/v1/models" else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Models)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        listed = client.get("/api/assistant/server-models", params={"url": f"http://127.0.0.1:{server.server_port}/v1"})
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    dead = client.get("/api/assistant/server-models", params={"url": f"http://127.0.0.1:{server.server_port}/v1"})
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["models"] == ["org/qwen3-27b", "gemma-3-12b"]
+    assert dead.status_code == 502
+    assert dead.json()["code"] == "ASSISTANT_SERVER_UNAVAILABLE"

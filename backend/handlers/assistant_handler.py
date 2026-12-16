@@ -26,12 +26,15 @@ from _routes._errors import HTTPError
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantConversationTurn,
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
+    AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse,
     AssistantTurnRequest, AssistantTurnResponse,
     DownloadedLocalVideoGenerationModelSpecItem,
     GenerateVideoModelsSpecsResponse, Generation, IcLoraListResponse, LoraListResponse, LTXVideoGenAspectRatio, OfferingId,
     VideoMeta,
 )
 from handlers.assistant_tools import AssistantDeps, describe_asset, generation_result, tool_hooks, tools
+# OSM: registers the image tools on `tools`.
+import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
@@ -48,7 +51,7 @@ from state.app_settings import AssistantProviderName
 from state.app_state_types import AppState
 
 INSTRUCTIONS = f"""You are the OSM Desktop assistant. Help users create, edit and find videos
-with the app's tools. Carry out the latest request, using conversation context
+and images with the app's tools. Carry out the latest request, using conversation context
 to resolve follow-ups. Ground every reply in tool results.
 
 Prepare the work
@@ -73,6 +76,19 @@ Prepare the work
   out), use list_video_recipes and run_video_recipe rather than generating anew.
 - When the user names a recipe, style or effect, check list_lora_recipes and
   list_video_recipes before saying it is unavailable.
+
+Images
+- For a still image, call list_image_models, then generate_image. Model: the one the
+  user names, else the previous image's in this chat, else the first available one.
+  Use only LoRAs from that model's lora_list and text encoders from its text_encoders.
+- Reference images: FLUX.2 Klein takes up to 3 to keep a person's or object's look;
+  Qwen Image Edit needs the image to edit; other models take none. Pass image asset IDs.
+- Write an image prompt as one paragraph describing subject, setting, composition,
+  lighting and style. No camera motion, sound or dialogue.
+- A finished image can start a video with image_to_video or go into run_ingredients.
+  When the user asks for an image and then a video of it, queue the image,
+  wait_for_generation, then pass its output asset ID.
+- Report a queued image's model and size.
 
 Write the prompt
 - Generation tools send your prompt to the video model; the app may refine it, but
@@ -206,6 +222,28 @@ def _nearest_aspect_ratio(width: int, height: int) -> LTXVideoGenAspectRatio:
 _FALLBACK_POLL_SECONDS = 10
 # The Gemini SDK puts the model id in the request path; paired devices can send one.
 _MODEL_ID = re.compile(r"[A-Za-z0-9._:-]{1,100}")
+# OSM: model ids an OpenAI-compatible server may use (LM Studio names them like "org/model-name").
+_SERVER_MODEL_ID = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
+_SERVER_LIST_TIMEOUT_SECONDS = 10.0
+
+
+def normalize_server_url(url: str) -> str:
+    """An OpenAI-compatible base URL with no trailing slash. Raises ``HTTPError`` if it is not one."""
+    from urllib.parse import urlsplit
+
+    cleaned = url.strip().rstrip("/")
+    try:
+        parts = urlsplit(cleaned)
+        port_ok = parts.port is None or 0 < parts.port < 65536
+    except ValueError:
+        parts, port_ok = None, False
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname or not port_ok:
+        raise HTTPError(
+            422,
+            "Enter the server address as http://host:port/v1, for example http://127.0.0.1:1234/v1.",
+            code="ASSISTANT_SERVER_URL_INVALID",
+        )
+    return cleaned
 
 
 @dataclass
@@ -247,7 +285,10 @@ class AssistantHandler:
         loras: Callable[[], LoraListResponse], ic_loras: Callable[[], IcLoraListResponse],
         model_specs: Callable[[], GenerateVideoModelsSpecsResponse], local_supported: bool,
         require_local_model: Callable[[str], None], save_settings: Callable[[], None],
+        image_catalog: Callable[[], ImageStudioCatalogResponse],
+        image_status: Callable[[], ImageGenerationStatusResponse],
     ) -> None:
+        self._image_catalog, self._image_status = image_catalog, image_status
         self._save_settings = save_settings
         self._state, self._lock, self._provider = state, lock, provider
         self._generations, self._store = generations, store
@@ -494,6 +535,8 @@ class AssistantHandler:
             return AssistantSelection(
                 provider=settings.assistant_provider, local_model=settings.assistant_local_model,
                 gemini_model=settings.gemini_model, has_gemini_api_key=bool(settings.gemini_api_key),
+                server_url=settings.assistant_server_url, server_model=settings.assistant_server_model,
+                has_server_api_key=bool(settings.assistant_server_api_key),
             )
 
     def set_selection(self, req: AssistantSelectionRequest) -> AssistantSelection:
@@ -501,16 +544,53 @@ class AssistantHandler:
             raise HTTPError(422, "Choose a local assistant model.", code="ASSISTANT_LOCAL_MODEL_MISSING")
         if req.local_model is not None:
             self._require_local_model(req.local_model)
+        server_url = normalize_server_url(req.server_url) if req.server_url else req.server_url
+        server_model = req.server_model.strip() if req.server_model is not None else None
+        if server_model and not _SERVER_MODEL_ID.fullmatch(server_model):
+            raise HTTPError(422, "That model name has characters a server model id cannot have.", code="ASSISTANT_SERVER_MODEL_INVALID")
         with self._lock:
             settings = self._state.app_settings
             if req.provider == "gemini" and not settings.gemini_api_key:
                 raise HTTPError(400, "Add a Gemini API key in Settings before choosing Gemini.", code="GEMINI_API_KEY_MISSING")
+            if req.provider == "server":
+                if not (server_url if server_url is not None else settings.assistant_server_url):
+                    raise HTTPError(422, "Enter the assistant server's address.", code="ASSISTANT_SERVER_URL_MISSING")
+                if not (server_model if server_model is not None else settings.assistant_server_model):
+                    raise HTTPError(422, "Choose the model the assistant server should use.", code="ASSISTANT_SERVER_MODEL_MISSING")
             settings.assistant_provider = req.provider
             if req.local_model is not None:
                 settings.assistant_local_model = req.local_model
+            if server_url is not None:
+                settings.assistant_server_url = server_url
+            if server_model is not None:
+                settings.assistant_server_model = server_model
+            if req.server_api_key is not None:
+                settings.assistant_server_api_key = req.server_api_key.strip()
             # Under the lock, like every settings save, so a slower save cannot write an older snapshot.
             self._save_settings()
         return self.selection()
+
+    def server_models(self, url: str | None = None) -> AssistantServerModelsResponse:
+        """OSM: the model ids an OpenAI-compatible server offers; also how Settings tests the address."""
+        import httpx
+
+        with self._lock:
+            settings = self._state.app_settings.model_copy()
+        base = normalize_server_url(url) if url else settings.assistant_server_url
+        if not base:
+            raise HTTPError(422, "Enter the assistant server's address.", code="ASSISTANT_SERVER_URL_MISSING")
+        headers = {"Authorization": f"Bearer {settings.assistant_server_api_key}"} if settings.assistant_server_api_key else {}
+        try:
+            with httpx.Client(timeout=_SERVER_LIST_TIMEOUT_SECONDS, trust_env=False) as client:
+                response = client.get(f"{base}/models", headers=headers)
+            response.raise_for_status()
+            data = response.json()
+            models = [str(item["id"]) for item in data["data"]]
+        except httpx.HTTPStatusError as exc:
+            raise HTTPError(502, f"The assistant server at {base} answered {exc.response.status_code}. Check the address and API key.", code="ASSISTANT_SERVER_UNAVAILABLE") from exc
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise HTTPError(502, f"Could not reach the assistant server at {base}. Check that it is running and accepts connections from this computer.", code="ASSISTANT_SERVER_UNAVAILABLE") from exc
+        return AssistantServerModelsResponse(models=models)
 
     def list_conversations(self) -> list[AssistantConversationSummary]:
         try:
@@ -913,11 +993,15 @@ class AssistantHandler:
         with self._lock:
             settings = self._state.app_settings.model_copy()
         provider = (run.provider if run else None) or request.provider or settings.assistant_provider
-        key = settings.gemini_api_key if provider == "gemini" else ""
+        key = settings.gemini_api_key if provider == "gemini" else settings.assistant_server_api_key if provider == "server" else ""
         if provider == "gemini" and not key:
             raise HTTPError(400, "Add a Gemini API key in Settings.", code="GEMINI_API_KEY_MISSING")
+        if provider == "server" and not (settings.assistant_server_url and settings.assistant_server_model):
+            raise HTTPError(400, "Set the assistant server's address and model in Settings.", code="ASSISTANT_SERVER_NOT_SET")
         if run is not None and run.model:
             model_name = run.model
+        elif provider == "server":
+            model_name = settings.assistant_server_model
         elif provider == "local":
             model_name = request.model or settings.assistant_local_model
         else:
@@ -1001,6 +1085,7 @@ class AssistantHandler:
         deps = AssistantDeps(
             run=run, generations=self._generations, models=self._models, default_model=self._default_model,
             assets=self._assets, loras=self._loras, ic_loras=self._ic_loras,
+            image_catalog=self._image_catalog, image_status=self._image_status,
             save=lambda: self._save(run), check_stopped=check_stopped, view=view,
             progress=lambda activity: self._set_progress(run_id, activity),
             auto_enhance=self._auto_enhance,
@@ -1020,17 +1105,19 @@ class AssistantHandler:
         async def run_agent() -> AgentRunResult[str | DeferredToolRequests]:
             def prepare_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                 # Local runtimes use 16K contexts; reserve space for schemas and output.
-                return trim_conversation_history(messages, max_bytes=ASSISTANT_LIMITS.local_history_bytes if provider == "local" else ASSISTANT_LIMITS.cloud_history_bytes,
+                return trim_conversation_history(messages, max_bytes=ASSISTANT_LIMITS.cloud_history_bytes if provider == "gemini" else ASSISTANT_LIMITS.local_history_bytes,
                                                  jobs=run.jobs, keep_prompt=run.request.text)
 
             self._set_progress(run_id, "Waiting for the GPU and loading the model" if provider == "local" else "Thinking")
-            async with self._provider.create_model(provider=provider, api_key=step.key, model=step.model) as model:
+            with self._lock:
+                server_url = self._state.app_settings.assistant_server_url
+            async with self._provider.create_model(provider=provider, api_key=step.key, model=step.model, base_url=server_url) as model:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
                     instructions=INSTRUCTIONS + step.previous_settings, toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
-                    model_settings={"timeout": ASSISTANT_LIMITS.local_timeout_seconds if provider == "local" else ASSISTANT_LIMITS.cloud_timeout_seconds, "max_tokens": ASSISTANT_LIMITS.output_tokens},
+                    model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": ASSISTANT_LIMITS.output_tokens},
                 )
                 with capture_run_messages() as messages:
                     try:
@@ -1082,8 +1169,12 @@ class AssistantHandler:
         except AssistantModelError as exc:
             raise HTTPError(503, str(exc), code="ASSISTANT_LOCAL_UNAVAILABLE") from exc
         except APITimeoutError as exc:
+            if provider == "server":
+                raise HTTPError(504, "The assistant server took too long to answer. Retry, or choose a faster model on the server.", code="ASSISTANT_SERVER_TIMEOUT") from exc
             raise HTTPError(504, "The local assistant timed out. Check available memory or choose a smaller model in Settings.", code="ASSISTANT_LOCAL_TIMEOUT") from exc
         except APIConnectionError as exc:
+            if provider == "server":
+                raise HTTPError(503, "OSM could not reach the assistant server. Check that it is running and that the address in Settings is right.", code="ASSISTANT_SERVER_UNAVAILABLE") from exc
             raise HTTPError(503, "Could not connect to the local assistant runtime. Retry the request.", code="ASSISTANT_LOCAL_UNAVAILABLE") from exc
         except ModelHTTPError as exc:
             if provider == "gemini":
@@ -1095,6 +1186,10 @@ class AssistantHandler:
                     raise HTTPError(504, "Gemini timed out. Retry this step; existing jobs are saved.", code="GEMINI_TIMEOUT") from exc
                 if exc.status_code in (500, 502, 503):
                     raise HTTPError(503, "Gemini is temporarily unavailable, usually because of high demand. Retry in a moment; existing jobs are saved.", code="GEMINI_UNAVAILABLE") from exc
+            if provider == "server" and exc.status_code in (401, 403):
+                raise HTTPError(401, "The assistant server rejected the API key. Check it in Settings.", code="ASSISTANT_SERVER_AUTH_FAILED") from exc
+            if provider == "server" and exc.status_code == 404:
+                raise HTTPError(400, "The assistant server does not have that model loaded. Choose another model in Settings.", code="ASSISTANT_SERVER_MODEL_MISSING") from exc
             if provider == "local" and exc.status_code == 404:
                 raise HTTPError(400, "Download the local assistant model in Settings > Models.", code="ASSISTANT_LOCAL_MODEL_MISSING") from exc
             raise HTTPError(502, "The assistant model rejected this request. Check the model setup and retry; existing jobs will not be duplicated.") from exc

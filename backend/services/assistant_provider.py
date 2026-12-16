@@ -29,7 +29,13 @@ _GEMINI_RETRY = HttpRetryOptions(attempts=3, initial_delay=1, max_delay=4, http_
 
 
 class AssistantProvider(Protocol):
-    def create_model(self, *, provider: AssistantProviderName, api_key: str, model: str) -> AbstractAsyncContextManager[Model]: ...
+    def create_model(
+        self, *, provider: AssistantProviderName, api_key: str, model: str, base_url: str = ""
+    ) -> AbstractAsyncContextManager[Model]: ...
+
+
+async def _drop_authorization(request: httpx2.Request) -> None:
+    request.headers.pop("Authorization", None)
 
 
 class DesktopAssistantProvider:
@@ -42,7 +48,17 @@ class DesktopAssistantProvider:
         self._projector_path, self._reserve_generation = projector_path, reserve_generation
 
     @asynccontextmanager
-    async def create_model(self, *, provider: AssistantProviderName, api_key: str, model: str) -> AsyncIterator[Model]:
+    async def create_model(
+        self, *, provider: AssistantProviderName, api_key: str, model: str, base_url: str = ""
+    ) -> AsyncIterator[Model]:
+        if provider == "server":
+            # OSM: an OpenAI-compatible server (LM Studio...) that may run on another computer, so no
+            # GPU reservation. Without a key, no Authorization header: some servers reject a dummy one.
+            hooks = {} if api_key else {"request": [_drop_authorization]}
+            async with httpx2.AsyncClient(trust_env=False, event_hooks=hooks) as http:
+                async with OpenAIProvider(base_url=base_url, api_key=api_key or "unused", http_client=http) as server:
+                    yield OpenAIChatModel(model, provider=server)
+            return
         if provider == "local":
             # Models remain resident for the tool loop, then yield the GPU to video.
             async with AsyncExitStack() as reservation:
