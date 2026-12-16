@@ -12,6 +12,7 @@ type AssistantChoice = {
   localModel: string;
   geminiModel: string;
   hasGeminiApiKey: boolean;
+  serverModel: string;
   loadError: string | null;
   loaded: boolean;
   select: ExploreAssistantSettings["select"];
@@ -58,6 +59,7 @@ export function useAssistantChoice(active: boolean): AssistantChoice {
     localModel: remote.data?.local_model ?? "",
     geminiModel: remote.data?.gemini_model ?? "",
     hasGeminiApiKey: remote.data?.has_gemini_api_key ?? false,
+    serverModel: remote.data?.server_model ?? "",
     loadError: remote.error ? remote.error.message : null,
     loaded: remote.data != null,
     select: (provider, localModel) => remoteSelect.mutateAsync({ provider, localModel }),

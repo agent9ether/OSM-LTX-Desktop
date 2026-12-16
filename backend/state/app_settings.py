@@ -25,7 +25,7 @@ OpenJutsuDescriber = Literal["default", "small"]
 # (fast for the next clip; the user frees them from the Videos page). "free": the osm_free_vram add-on
 # drops them from the GPU without copying them into RAM. "restart": restart ComfyUI with its script.
 ComfyUIRelease = Literal["keep", "free", "restart"]
-AssistantProviderName = Literal["gemini", "local"]
+AssistantProviderName = Literal["gemini", "local", "server"]
 
 
 def _parse_remote_exposure(value: object) -> RemoteExposure:
@@ -152,6 +152,11 @@ class AppSettings(SettingsBaseModel):
     gemini_model: str = ""
     assistant_provider: AssistantProviderName = "gemini"
     assistant_local_model: LocalAssistantModel = "qwen3.5:9b"
+    # OSM: the "server" assistant: an OpenAI-compatible base URL (e.g. LM Studio's http://host:1234/v1),
+    # the model it serves, and an optional API key (kept out of settings responses).
+    assistant_server_url: str = ""
+    assistant_server_model: str = ""
+    assistant_server_api_key: str = ""
     # Gemini only: a written reply ends the run without waiting for its jobs, so the next
     # message starts at once. Off by default; no closing message when the jobs finish.
     assistant_parallel_gemini: bool = False
@@ -291,6 +296,9 @@ class SettingsResponse(SettingsBaseModel):
     gemini_model: str = ""
     assistant_provider: AssistantProviderName = "gemini"
     assistant_local_model: LocalAssistantModel = "qwen3.5:9b"
+    assistant_server_url: str = ""
+    assistant_server_model: str = ""
+    has_assistant_server_api_key: bool = False
     assistant_parallel_gemini: bool = False
     seed_locked: bool = False
     locked_seed: int = 42
@@ -329,6 +337,7 @@ def to_settings_response(settings: AppSettings) -> SettingsResponse:
     ltx_key = data.pop("ltx_api_key", "")
     fal_key = data.pop("fal_api_key", "")
     gemini_key = data.pop("gemini_api_key", "")
+    data["has_assistant_server_api_key"] = bool(data.pop("assistant_server_api_key", ""))
     data["has_ltx_api_key"] = bool(ltx_key)
     data["has_fal_api_key"] = bool(fal_key)
     data["has_gemini_api_key"] = bool(gemini_key)

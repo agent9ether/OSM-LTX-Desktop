@@ -350,6 +350,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/server-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assistant Server Models */
+        get: operations["assistant_server_models_api_assistant_server_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/turn": {
         parameters: {
             query?: never;
@@ -2359,7 +2376,13 @@ export interface components {
             /** Assistantparallelgemini */
             assistantParallelGemini?: boolean | null;
             /** Assistantprovider */
-            assistantProvider?: ("gemini" | "local") | null;
+            assistantProvider?: ("gemini" | "local" | "server") | null;
+            /** Assistantserverapikey */
+            assistantServerApiKey?: string | null;
+            /** Assistantservermodel */
+            assistantServerModel?: string | null;
+            /** Assistantserverurl */
+            assistantServerUrl?: string | null;
             /** Budgetmode */
             budgetMode?: ("brave" | "cautious") | null;
             /** Comfyuirelease */
@@ -2519,7 +2542,7 @@ export interface components {
              */
             model: string;
             /** Provider */
-            provider?: ("gemini" | "local") | null;
+            provider?: ("gemini" | "local" | "server") | null;
             request: components["schemas"]["AssistantTurnRequest"];
             response: components["schemas"]["AssistantTurnResponse"] | null;
             /**
@@ -2602,7 +2625,7 @@ export interface components {
             /** Model */
             model?: string | null;
             /** Provider */
-            provider?: ("gemini" | "local") | null;
+            provider?: ("gemini" | "local" | "server") | null;
             /** Text */
             text: string;
         };
@@ -2617,7 +2640,7 @@ export interface components {
             /** Model */
             model?: string | null;
             /** Provider */
-            provider?: ("gemini" | "local") | null;
+            provider?: ("gemini" | "local" | "server") | null;
             /** Text */
             text: string;
         };
@@ -2631,6 +2654,11 @@ export interface components {
             /** Has Gemini Api Key */
             has_gemini_api_key: boolean;
             /**
+             * Has Server Api Key
+             * @default false
+             */
+            has_server_api_key: boolean;
+            /**
              * Local Model
              * @constant
              */
@@ -2639,7 +2667,17 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "gemini" | "local";
+            provider: "gemini" | "local" | "server";
+            /**
+             * Server Model
+             * @default
+             */
+            server_model: string;
+            /**
+             * Server Url
+             * @default
+             */
+            server_url: string;
         };
         /**
          * AssistantSelectionRequest
@@ -2652,7 +2690,21 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "gemini" | "local";
+            provider: "gemini" | "local" | "server";
+            /** Server Api Key */
+            server_api_key?: string | null;
+            /** Server Model */
+            server_model?: string | null;
+            /** Server Url */
+            server_url?: string | null;
+        };
+        /**
+         * AssistantServerModelsResponse
+         * @description OSM: the models an OpenAI-compatible assistant server offers (its /models list).
+         */
+        AssistantServerModelsResponse: {
+            /** Models */
+            models: string[];
         };
         /** AssistantTurnRequest */
         AssistantTurnRequest: {
@@ -2663,7 +2715,7 @@ export interface components {
             /** Model */
             model?: string | null;
             /** Provider */
-            provider?: ("gemini" | "local") | null;
+            provider?: ("gemini" | "local" | "server") | null;
             /** Request Id */
             request_id: string;
             /** Text */
@@ -7103,7 +7155,17 @@ export interface components {
              * @default gemini
              * @enum {string}
              */
-            assistantProvider: "gemini" | "local";
+            assistantProvider: "gemini" | "local" | "server";
+            /**
+             * Assistantservermodel
+             * @default
+             */
+            assistantServerModel: string;
+            /**
+             * Assistantserverurl
+             * @default
+             */
+            assistantServerUrl: string;
             /**
              * Budgetmode
              * @default brave
@@ -7141,6 +7203,11 @@ export interface components {
              * @default
              */
             geminiModel: string;
+            /**
+             * Hasassistantserverapikey
+             * @default false
+             */
+            hasAssistantServerApiKey: boolean;
             /**
              * Hasfalapikey
              * @default false
@@ -8671,6 +8738,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantSelection"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_server_models_api_assistant_server_models_get: {
+        parameters: {
+            query?: {
+                url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantServerModelsResponse"];
                 };
             };
             /** @description Client Error */

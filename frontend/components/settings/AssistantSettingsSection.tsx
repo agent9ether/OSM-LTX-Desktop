@@ -4,6 +4,8 @@ import { useAppSettings } from "@/contexts/AppSettingsContext";
 import { useAssistantModels } from "@/hooks/use-assistant-models";
 import { formatBytes } from "@/lib/format";
 
+import { AssistantServerSettings } from "./AssistantServerSettings";
+
 import {
   SettingsChoiceCard,
   SettingsHint,
@@ -25,6 +27,7 @@ export function AssistantSettingsSection({
     selectAssistant(...args).catch((err: Error) => setError(err.message));
   };
   const local = settings.assistantProvider === "local";
+  const gemini = settings.assistantProvider === "gemini";
   const models = useAssistantModels();
   const installed =
     !models.isError && models.data?.available
@@ -49,7 +52,7 @@ export function AssistantSettingsSection({
       <SettingsStack>
         <div className={styles.textEncodingOptionRow}>
           <SettingsChoiceCard
-            selected={!local}
+            selected={gemini}
             disabled={saving}
             title="Gemini API"
             description="Cloud assistant. Requires a Gemini API key on the API Keys tab."
@@ -108,6 +111,7 @@ export function AssistantSettingsSection({
             }
           />
         </div>
+        <AssistantServerSettings />
         {error && <SettingsHint variant="warning">{error}</SettingsHint>}
         {(models.error || models.data?.error) && (
           <SettingsHint variant="warning">

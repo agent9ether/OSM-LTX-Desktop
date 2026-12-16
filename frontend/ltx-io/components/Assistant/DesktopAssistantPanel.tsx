@@ -258,6 +258,7 @@ export function DesktopAssistantPanel({
     provider: chosen.provider,
     model: chosen.localModel,
     hasGeminiApiKey: assistantChoice.hasGeminiApiKey,
+    serverModel: assistantChoice.serverModel,
     models: assistantModels.data?.models,
     settingsName: assistantChoice.settingsName,
   };
@@ -316,10 +317,13 @@ export function DesktopAssistantPanel({
         text,
         asset_ids: attachmentIds,
         provider: chosen.provider,
+        // OSM: the server provider always uses the model set in Settings.
         model:
           chosen.provider === "local"
             ? chosen.localModel
-            : assistantChoice.geminiModel || undefined,
+            : chosen.provider === "server"
+              ? undefined
+              : assistantChoice.geminiModel || undefined,
       },
       {
         onSuccess: () => {
@@ -712,14 +716,14 @@ export function DesktopAssistantPanel({
             <div className={styles.modelSelect}>
               <SettingsSelect
                 aria-label="Assistant model"
-                value={selected.provider === "gemini" ? "gemini" : selected.model}
+                value={selected.provider === "local" ? selected.model : selected.provider}
                 disabled={willQueue || switchingModel}
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === SETTINGS_OPTION) {
                     openSettings?.();
-                  } else if (value === "gemini") {
-                    chooseModel("gemini");
+                  } else if (value === "gemini" || value === "server") {
+                    chooseModel(value);
                   } else {
                     const model = assistantModels.data?.models.find(
                       (item) => item.model === value && item.installed,
@@ -731,6 +735,11 @@ export function DesktopAssistantPanel({
                 <option value="gemini" disabled={!assistantChoice.hasGeminiApiKey}>
                   {geminiModelLabel(assistantChoice.geminiModel)}
                   {assistantChoice.hasGeminiApiKey ? "" : " (add API key in Settings)"}
+                </option>
+                <option value="server" disabled={!assistantChoice.serverModel}>
+                  {assistantChoice.serverModel
+                    ? `${assistantChoice.serverModel} (server)`
+                    : "Assistant server (set up in Settings)"}
                 </option>
                 {assistantModels.data?.models.map((model) => (
                   <option

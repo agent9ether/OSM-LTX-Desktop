@@ -76,8 +76,11 @@ class FakeAssistantProvider:
         self.responses = deque()
         # The instructions of each model call, as the model received them.
         self.instructions = []
+        # (provider, model, base_url, api_key) of each model the agent opened.
+        self.opened = []
 
-    def create_model(self, *, provider, api_key, model):
+    def create_model(self, *, provider, api_key, model, base_url=""):
+        self.opened.append((provider, model, base_url, api_key))
         return nullcontext(FunctionModel(self.respond, stream_function=self.stream))
 
     def respond(self, messages, info):

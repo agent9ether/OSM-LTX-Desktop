@@ -729,6 +729,7 @@ class AppHandler:
             local_supported=self.config.local_generations_mode != "unsupported",
             require_local_model=self.assistant_models.require_installed,
             save_settings=self.settings.save_settings,
+            image_catalog=self.image_studio.catalog, image_status=self.image_generation.get_status,
         )
         self.dashboard = DashboardHandler(store, self._lora_catalog_provider)
 

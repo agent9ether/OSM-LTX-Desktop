@@ -108,7 +108,7 @@ export function assistantChatBusy(
 /** The model the last turn ran with, so the footer names it while that turn is live. */
 export function assistantTurnSelection(
   conversation: AssistantConversation | null | undefined,
-): { provider: "gemini" | "local" | null; model: string | null } {
+): { provider: "gemini" | "local" | "server" | null; model: string | null } {
   const last = conversation?.turns.at(-1);
   return {
     provider: last?.provider ?? last?.request.provider ?? null,
