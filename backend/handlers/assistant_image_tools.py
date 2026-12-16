@@ -113,13 +113,26 @@ class AssistantImageParams(BaseModel):
     text_encoder: str | None = Field(default=None, description="One of the model's text_encoders. Omit for its default.")
 
 
-def _check_loras(loras: list[ImageLoraChoice], available: list[str], limit: int) -> None:
+def check_loras(loras: list[ImageLoraChoice], available: list[str], limit: int) -> None:
     if len(loras) > limit:
         raise ModelRetry(f"At most {limit} LoRAs for this model. Ask the user which to keep.")
     for lora in loras:
         if lora.name not in available:
             offered = listed(available) if available else "none"
             raise ModelRetry(f"LoRA {lora.name} is not available for this model. Its LoRAs: {offered}.")
+
+
+def check_image_asset(deps: AssistantDeps, asset_id: str) -> None:
+    """Refuse an input that is not an image asset, or one that was deleted, with a message the model can act on."""
+    try:
+        asset = deps.assets.get_asset(asset_id)
+    except HTTPError as exc:
+        if exc.status_code != 404:
+            raise
+        raise ModelRetry(f"Image {asset_id} was deleted. Tell the user and ask for another image.") from exc
+    kind = asset.metadata.mediaType
+    if kind != "image":
+        raise ModelRetry(f"Asset {asset_id} is {'an' if kind == 'audio' else 'a'} {kind}: it must be an image asset.")
 
 
 def _check_references(deps: AssistantDeps, asset_ids: list[str], rule: ReferenceRule, label: str) -> list[InputAssetRef]:
@@ -131,19 +144,11 @@ def _check_references(deps: AssistantDeps, asset_ids: list[str], rule: Reference
     if len(asset_ids) > COMFY_IMAGE_MAX_REFERENCES:
         raise ModelRetry(f"At most {COMFY_IMAGE_MAX_REFERENCES} reference images. Ask the user which to use.")
     for asset_id in asset_ids:
-        try:
-            asset = deps.assets.get_asset(asset_id)
-        except HTTPError as exc:
-            if exc.status_code != 404:
-                raise
-            raise ModelRetry(f"Reference {asset_id} was deleted. Tell the user and ask for another image.") from exc
-        kind = asset.metadata.mediaType
-        if kind != "image":
-            raise ModelRetry(f"Reference {asset_id} is {'an' if kind == 'audio' else 'a'} {kind}: a reference must be an image asset.")
+        check_image_asset(deps, asset_id)
     return [InputAssetRef(assetId=asset_id) for asset_id in asset_ids]
 
 
-def _validated[T: BaseModel](model: type[T], data: dict[str, object]) -> T:
+def validated[T: BaseModel](model: type[T], data: dict[str, object]) -> T:
     try:
         return model.model_validate(data)
     except ValidationError as exc:
@@ -170,8 +175,8 @@ def generate_image(
         _check_references(deps, refs, "none", entry.label)
         if params.text_encoder is not None:
             raise ModelRetry(f"{entry.label} takes no text encoder choice. Leave text_encoder out.")
-        _check_loras(params.loras, listing.osm_loras if entry.lora_list else [], OSM_Z_IMAGE_MAX_LORAS)
-        request = CreateTextToImageRequest(params=_validated(TextToImageParams, {
+        check_loras(params.loras, listing.osm_loras if entry.lora_list else [], OSM_Z_IMAGE_MAX_LORAS)
+        request = CreateTextToImageRequest(params=validated(TextToImageParams, {
             "prompt": params.prompt, "promptProvenance": prompt_provenance(deps),
             "width": params.width or entry.width, "height": params.height or entry.height,
             "seed": params.seed, "loras": params.loras,
@@ -193,11 +198,11 @@ def generate_image(
     model, family = comfy[params.model]
     label = f"{model.label} ({family.label})"
     references = _check_references(deps, refs, family.referenceImages, label)
-    _check_loras(params.loras, listing.comfyui_loras, COMFY_IMAGE_MAX_LORAS)
+    check_loras(params.loras, listing.comfyui_loras, COMFY_IMAGE_MAX_LORAS)
     if params.text_encoder is not None and params.text_encoder not in family.textEncoders:
         offered = listed(family.textEncoders) if family.textEncoders else "none (this model has its own)"
         raise ModelRetry(f"Text encoder {params.text_encoder} is not available for {label}. Its encoders: {offered}.")
-    comfy_params = _validated(ComfyImageParams, {
+    comfy_params = validated(ComfyImageParams, {
         "prompt": params.prompt, "negativePrompt": params.negative_prompt, "model": model.name,
         "family": model.family, "source": model.source, "textEncoder": params.text_encoder, "loras": params.loras,
         "width": params.width or family.width, "height": params.height or family.height,
