@@ -286,6 +286,7 @@ EditorOp = Literal[
     "resolve_scene_comment",
     "set_version_verdict",
     "set_scene_transition",
+    "set_storyboard_settings",
     "swap_scene_character",
 ]
 

@@ -653,5 +653,28 @@ def _register_review_tools(
             )
         )
 
+    @mcp.tool()
+    async def set_storyboard_settings(  # pyright: ignore[reportUnusedFunction]
+        project_id: ProjectId,
+        aspect_ratio: Annotated[
+            Literal["16:9", "21:9", "4:3", "1:1", "9:16"] | None, Field(description="9:16 is vertical. Omit to keep.")
+        ] = None,
+        resolution: Annotated[Literal["360p", "540p", "720p", "1080p"] | None, Field(description="Omit to keep.")] = None,
+        fps: Annotated[Literal[24, 25, 48, 50] | None, Field(description="Omit to keep.")] = None,
+        fade_out: Annotated[
+            bool | None, Field(description="Fade the last scene to black in storyboard_to_timeline. Omit to keep.")
+        ] = None,
+    ) -> dict[str, object]:
+        """Change the project's storyboard settings, which generate_scene renders every scene with.
+
+        Only the fields given change. Returns the settings afterwards; get_project shows them too.
+        Scenes already rendered keep their shape until generated again.
+        """
+        return await run(
+            lambda backend: editor.set_storyboard_settings(
+                backend, project_id, aspect_ratio=aspect_ratio, resolution=resolution, fps=fps, fade_out=fade_out
+            )
+        )
+
 def main() -> None:
     build_server().run("stdio")
