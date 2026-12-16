@@ -255,8 +255,9 @@ def test_a_finished_clip_reports_its_length_and_size_and_a_failed_one_its_reason
     provider, _ = setup_agent
     body, response = run(client, provider, video_call({"model": WAN21_T2V, "duration_seconds": 2.0}))
     generation = last_generation(response, client)
-    finish_job(test_state, generation["id"])
+    # Queued before the job ends: a finished job can resume the run on its own before the test does.
     provider.responses.extend([call("get_generation_status", {"generation_id": generation["id"]}), say("Done.")])
+    finish_job(test_state, generation["id"])
     client.post(f"/api/assistant/runs/{body['request_id']}/continue")
     result = tool_return(test_state, body["request_id"], "get_generation_status")
     assert (result["status"], result["clip_seconds"], result["size"]) == ("succeeded", 2.0, "16x16")
@@ -266,6 +267,7 @@ def test_a_finished_clip_reports_its_length_and_size_and_a_failed_one_its_reason
     failed = last_generation(response, client)
     # The app records ComfyUI's reason as the job fails (on_failure); the test executor has no hook.
     test_state.video_studio.record_failure(failed["id"], "Wan 2.1 needs about 36 GB of free RAM to start, and 20 GB is free.")
+    provider.responses.extend([call("get_generation_status", {"generation_id": failed["id"]}), say("It failed.")])
     test_state.generation_queue.start()
     try:
         deadline = time.monotonic() + 5
@@ -274,7 +276,6 @@ def test_a_finished_clip_reports_its_length_and_size_and_a_failed_one_its_reason
             time.sleep(0.02)
     finally:
         test_state.generation_queue.stop()
-    provider.responses.extend([call("get_generation_status", {"generation_id": failed["id"]}), say("It failed.")])
     client.post(f"/api/assistant/runs/{body['request_id']}/continue")
     result = tool_return(test_state, body["request_id"], "get_generation_status")
     assert result["status"] == "failed"

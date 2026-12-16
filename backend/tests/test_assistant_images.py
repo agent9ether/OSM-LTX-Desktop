@@ -252,8 +252,9 @@ def test_a_finished_image_reports_its_size_and_no_clip_length(client, test_state
     provider, _ = setup_agent
     body, response = run(client, provider, image_call({"model": OSM_MODEL, "width": 768, "height": 512}))
     generation = last_generation(response, client)
-    finish_job(test_state, generation["id"])
+    # Queued before the job ends: a finished job can resume the run on its own before the test does.
     provider.responses.extend([call("get_generation_status", {"generation_id": generation["id"]}), say("It is done.")])
+    finish_job(test_state, generation["id"])
     assert client.post(f"/api/assistant/runs/{body['request_id']}/continue").status_code == 200
     result = tool_return(test_state, body["request_id"], "get_generation_status")
     assert result["status"] == "succeeded"
