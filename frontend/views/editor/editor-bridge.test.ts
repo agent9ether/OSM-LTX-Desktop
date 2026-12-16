@@ -352,3 +352,112 @@ describe('storyboard scene commands', () => {
     assert.equal(project?.scenes[0].pendingGenerationId, null)
   })
 })
+
+describe('set_storyboard_settings', () => {
+  let written: Project[] = []
+  const projects = {
+    setProject: (id: string, next: Project) => { written.push(next); storage.writeProject(id, next) },
+    createProject: () => { throw new Error('not used') },
+  }
+  const choice = { name: 'wan2.2_ti2v_5B.safetensors', family: 'wan22-ti2v', source: 'diffusion_models', label: 'Wan 2.2 5B', fast: true }
+
+  beforeEach(() => {
+    written = []
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => { store.set(key, value) },
+        removeItem: (key: string) => { store.delete(key) },
+        clear: () => store.clear(),
+      },
+    })
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} })
+  })
+
+  function saved(settings: Partial<Project['storyboard']> = {}): string {
+    const base = makeProject()
+    const project = { ...base, storyboard: { ...base.storyboard, resolution: '720p', fps: 25, fadeOut: true, videoModel: choice, ...settings } }
+    storage.writeProject(project.id, project)
+    storage.writeProjectIds([project.id])
+    return project.id
+  }
+
+  const stored = (id: string) => {
+    const project = storage.readProject(id)
+    assert.ok(project)
+    return project.storyboard
+  }
+
+  it('changes only the aspect ratio when only the aspect ratio is given', async () => {
+    // Bug: setting one field resets resolution, fps, fade-out and the video model to their defaults.
+    const id = saved()
+    await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, aspect_ratio: '9:16' })
+    assert.deepEqual(stored(id), { aspectRatio: '9:16', resolution: '720p', fps: 25, fadeOut: true, videoModel: choice })
+  })
+
+  it('saves resolution, fps and fade-out each on its own', async () => {
+    // Bug: a field is ignored, or saved under the wrong name, when it is the only one given.
+    const id = saved()
+    await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, resolution: '1080p' })
+    assert.equal(stored(id).resolution, '1080p')
+    await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, fps: 48 })
+    assert.equal(stored(id).fps, 48)
+    await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, fade_out: false })
+    assert.equal(stored(id).fadeOut, false)
+  })
+
+  it('refuses a value the storyboard cannot render and saves nothing', async () => {
+    // Bug: an unknown value is saved, and generation then quietly renders 16:9 / 540p.
+    const id = saved({ aspectRatio: '16:9' })
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ aspect_ratio: '9:20' }, /aspect_ratio must be one of 16:9, 21:9, 4:3, 1:1, 9:16/],
+      [{ resolution: '4k' }, /resolution must be one of 360p, 540p, 720p, 1080p/],
+      [{ fps: 30 }, /fps must be one of 24, 25, 48, 50/],
+      [{ fade_out: 'yes' }, /fade_out must be true or false/],
+      [{ aspect_ratio: '9:16', fps: 30 }, /fps must be one of/],
+    ]
+    for (const [args, message] of cases) {
+      await assert.rejects(commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, ...args }), message)
+    }
+    assert.equal(written.length, 0)
+    assert.equal(stored(id).aspectRatio, '16:9')
+  })
+
+  it('refuses a call that sets nothing', async () => {
+    // Bug: a call with no fields reports success while changing nothing.
+    const id = saved()
+    await assert.rejects(
+      commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id }),
+      /Give at least one of aspect_ratio, resolution, fps, fade_out/,
+    )
+    assert.equal(written.length, 0)
+  })
+
+  it('reaches the live project while it is open, and survives the editor saving the timeline after it', async () => {
+    // Bug: the open storyboard keeps the old value, or the editor's next save writes the old settings back.
+    const id = saved()
+    const open = storage.readProject(id)
+    assert.ok(open)
+    const store = storeCore.createEditorStore(stateOf(open))
+    const unregister = registry.registerOpenEditor(id, store)
+    try {
+      await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, aspect_ratio: '9:16' })
+      assert.equal(written.at(-1)?.storyboard.aspectRatio, '9:16')
+      const latest = storage.readProject(id)
+      assert.ok(latest)
+      const afterEditorSave = bridging.updatedProject(latest, store.getState().state.editorModel)
+      assert.equal(afterEditorSave.storyboard.aspectRatio, '9:16')
+    } finally {
+      unregister()
+    }
+  })
+
+  it('returns the settings as they are after the change', async () => {
+    // Bug: the result does not show the saved settings, so the agent cannot confirm the change.
+    const id = saved()
+    const result = await commands.runEditorCommand(projects, 'set_storyboard_settings', { project_id: id, aspect_ratio: '9:16', resolution: '540p' })
+    assert.deepEqual(result.storyboard, { aspectRatio: '9:16', resolution: '540p', fps: 25, fadeOut: true, videoModel: choice })
+  })
+})

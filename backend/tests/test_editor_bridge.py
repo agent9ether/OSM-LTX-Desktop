@@ -209,3 +209,40 @@ def test_generate_scene_sends_the_start_frame_and_refuses_a_missing_one_before_t
 
     assert len(received) == 1
     assert cast(dict[str, object], received[0]["args"])["start_frame_path"] == str(frame.resolve())
+
+
+def test_set_storyboard_settings_sends_only_the_fields_given(test_state: AppHandler) -> None:
+    """Bug: fields left out are sent as empty values and overwrite the saved ones."""
+    received = _run_with_window(test_state, lambda backend: editor.set_storyboard_settings(backend, "p-1", aspect_ratio="9:16"))
+
+    assert len(received) == 1
+    assert received[0]["args"] == {"project_id": "p-1", "aspect_ratio": "9:16"}
+
+
+def test_the_backend_accepts_set_storyboard_settings_as_an_editor_command(test_state: AppHandler) -> None:
+    """Bug: the backend refuses the new op as unknown, so the tool never reaches the window."""
+    received = _run_with_window(test_state, lambda backend: editor.set_storyboard_settings(
+        backend, "p-1", resolution="720p", fps=48, fade_out=False,
+    ))
+
+    assert [command["op"] for command in received] == ["set_storyboard_settings"]
+    assert received[0]["args"] == {"project_id": "p-1", "resolution": "720p", "fps": 48, "fade_out": False}
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"aspect_ratio": "9:20"}, "aspect_ratio must be one of 16:9, 21:9, 4:3, 1:1, 9:16"),
+        ({"resolution": "4k"}, "resolution must be one of 360p, 540p, 720p, 1080p"),
+        ({"fps": 30}, "fps must be one of 24, 25, 48, 50"),
+    ],
+)
+def test_set_storyboard_settings_refuses_a_value_the_storyboard_cannot_render_before_the_window(
+    test_state: AppHandler, fields: dict[str, object], message: str
+) -> None:
+    """Bug: the MCP tool passes a value the storyboard cannot render on to the editor."""
+    def work(backend: OsmBackend) -> None:
+        with pytest.raises(OsmError, match=message):
+            editor.set_storyboard_settings(backend, "p-1", **fields)  # pyright: ignore[reportArgumentType]
+
+    assert _run_with_window(test_state, work) == []

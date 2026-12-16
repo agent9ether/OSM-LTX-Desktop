@@ -251,6 +251,37 @@ function describeIngredients(project: Project): Record<string, unknown>[] {
   }))
 }
 
+// OSM: the choices the Storyboard screen offers. Scene generation renders 16:9 / 540p for anything else.
+export const STORYBOARD_ASPECT_RATIOS = ['16:9', '21:9', '4:3', '1:1', '9:16']
+export const STORYBOARD_RESOLUTIONS = ['360p', '540p', '720p', '1080p']
+export const STORYBOARD_FPS = [24, 25, 48, 50]
+
+/** The storyboard settings a set_storyboard_settings call names, checked. Refuses unknown values and an empty call. */
+function storyboardChanges(raw: Record<string, unknown>): Partial<Project['storyboard']> {
+  const changes: Partial<Project['storyboard']> = {}
+  const pick = <T,>(name: string, allowed: readonly T[]): T | undefined => {
+    const value = raw[name]
+    if (value === undefined || value === null) return undefined
+    if (!allowed.includes(value as T)) throw new EditorBridgeError(`${name} must be one of ${allowed.join(', ')}.`)
+    return value as T
+  }
+  const aspectRatio = pick('aspect_ratio', STORYBOARD_ASPECT_RATIOS)
+  const resolution = pick('resolution', STORYBOARD_RESOLUTIONS)
+  const fps = pick('fps', STORYBOARD_FPS)
+  const fadeOut = raw.fade_out
+  if (fadeOut !== undefined && fadeOut !== null && typeof fadeOut !== 'boolean') {
+    throw new EditorBridgeError('fade_out must be true or false.')
+  }
+  if (aspectRatio !== undefined) changes.aspectRatio = aspectRatio
+  if (resolution !== undefined) changes.resolution = resolution
+  if (fps !== undefined) changes.fps = fps
+  if (typeof fadeOut === 'boolean') changes.fadeOut = fadeOut
+  if (Object.keys(changes).length === 0) {
+    throw new EditorBridgeError('Give at least one of aspect_ratio, resolution, fps, fade_out.')
+  }
+  return changes
+}
+
 function saveProject(projects: ProjectsApi, projectId: string, change: (project: Project) => Project): void {
   projects.setProject(projectId, change(requireProject(projectId)))
 }
@@ -433,6 +464,12 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const version = Math.round(args.number('version'))
       saveProject(projects, projectId, (project) => setVersionVerdict(project, args.string('scene_id'), version - 1, verdict, args.optionalString('note')))
       return { version, verdict }
+    }
+    case 'set_storyboard_settings': {
+      const projectId = args.string('project_id')
+      const changes = storyboardChanges(rawArgs)
+      saveProject(projects, projectId, (project) => ({ ...project, storyboard: { ...project.storyboard, ...changes } }))
+      return { storyboard: requireProject(projectId).storyboard }
     }
     case 'set_scene_transition': {
       const projectId = args.string('project_id')

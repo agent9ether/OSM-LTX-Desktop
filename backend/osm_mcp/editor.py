@@ -26,6 +26,31 @@ def command(backend: OsmBackend, op: str, **args: object) -> JsonDict:
     return cast(JsonDict, result)
 
 
+# OSM: the choices the Storyboard screen offers (views/editor/editor-bridge-commands.ts). Others render 16:9 / 540p.
+STORYBOARD_ASPECT_RATIOS = ("16:9", "21:9", "4:3", "1:1", "9:16")
+STORYBOARD_RESOLUTIONS = ("360p", "540p", "720p", "1080p")
+STORYBOARD_FPS = (24, 25, 48, 50)
+
+
+def set_storyboard_settings(
+    backend: OsmBackend, project_id: str, *, aspect_ratio: str | None = None, resolution: str | None = None,
+    fps: int | None = None, fade_out: bool | None = None,
+) -> JsonDict:
+    """Change the settings generate_scene renders with. Only the fields given change."""
+    choices: tuple[tuple[str, object, tuple[object, ...]], ...] = (
+        ("aspect_ratio", aspect_ratio, STORYBOARD_ASPECT_RATIOS),
+        ("resolution", resolution, STORYBOARD_RESOLUTIONS),
+        ("fps", fps, STORYBOARD_FPS),
+    )
+    for name, value, allowed in choices:
+        if value is not None and value not in allowed:
+            raise OsmError(f"{name} must be one of {', '.join(str(item) for item in allowed)}.")
+    return command(
+        backend, "set_storyboard_settings", project_id=project_id,
+        aspect_ratio=aspect_ratio, resolution=resolution, fps=fps, fade_out=fade_out,
+    )
+
+
 def generation_output_paths(backend: OsmBackend, generation_id: str) -> list[str]:
     """The output files of a finished generation, for add_media."""
     generation = get_generation(backend, generation_id)
