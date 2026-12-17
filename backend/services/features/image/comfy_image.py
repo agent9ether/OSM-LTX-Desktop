@@ -54,10 +54,15 @@ ZIMAGE_TEXT_ENCODER = "qwen_3_4b.safetensors"
 # OSM's own Z-Image Turbo VAE (the Flux.1 autoencoder, diffusers layout), copied into ComfyUI's vae folder.
 ZIMAGE_VAE = "z_image_turbo_vae.safetensors"
 QWEN_VAE = "qwen_image_vae.safetensors"
+# OSM: FLUX 3 Klein reads Qwen3-VL 4B (ComfyUI type "flux3") and decodes with the FLUX.2 VAE.
+FLUX3_TEXT_ENCODER = "qwen3vl_4b_fp8_scaled.safetensors"
+# OSM: Qwen Image 2.1 reads Qwen3-VL 8B (ComfyUI type "qwen_image") and has its own VAE.
+QWEN21_TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
+QWEN21_VAE = "qwen_image_2.1_vae_bf16.safetensors"
 
 # Model files in ComfyUI's folders that are not image models: video, audio and segmentation.
 _NOT_IMAGE = re.compile(
-    r"wan|ltx|minimax|h3|hunyuan|infinite|acestep|ace_|sam\d|sam_|flux3|animate|vace|s2v|i2v|t2v|ti2v",
+    r"wan|ltx|minimax|h3|hunyuan|infinite|acestep|ace_|sam\d|sam_|animate|vace|s2v|i2v|t2v|ti2v|video",
     re.IGNORECASE,
 )
 # LoRAs named for a video model. The rest are offered for any image model.
@@ -83,6 +88,10 @@ FAMILIES: Mapping[ComfyImageFamily, _FamilyInfo] = {
     "sd15": _FamilyInfo("Stable Diffusion 1.5", 512, 768, 25, 7.0, True, "none", None),
     "sdxl": _FamilyInfo("SDXL", 832, 1216, 30, 6.0, True, "none", None),
     "qwen-image-edit": _FamilyInfo("Qwen Image Edit", 1024, 1024, 20, 4.0, True, "required", QWEN_TEXT_ENCODER),
+    # OSM: distilled like FLUX.2 Klein; 16 steps is ComfyUI's template.
+    "flux3-klein": _FamilyInfo("FLUX 3 Klein", 832, 1216, 16, 1.0, False, "optional", FLUX3_TEXT_ENCODER),
+    # OSM: one model for new images and edits; 35 steps at cfg 5 is the chatrlabs card's setting.
+    "qwen-image-21": _FamilyInfo("Qwen Image 2.1", 1024, 1024, 35, 5.0, True, "optional", QWEN21_TEXT_ENCODER),
 }
 
 
@@ -93,6 +102,10 @@ def family_of(name: str, source: ComfyImageModelSource) -> ComfyImageFamily | No
         return None
     if source == "checkpoints":
         return "sdxl" if re.search(r"xl|pony|illustrious", lower) else "sd15"
+    if re.search(r"flux[-_ ]?3", lower):
+        return "flux3-klein"
+    if re.search(r"qwen[-_ ]?image[-_ ]?2[._]?1", lower):
+        return "qwen-image-21"
     if "klein" in lower or "flux-2" in lower or "flux2" in lower:
         return "flux2-klein"
     if re.search(r"z[-_ ]?image", lower):
@@ -288,6 +301,43 @@ def _qwen_edit(b: _Builder, params: ComfyImageParams, references: Sequence[str],
     return b.add("VAEDecode", samples=samples, vae=vae)
 
 
+def _flux3_klein(b: _Builder, params: ComfyImageParams, references: Sequence[str], seed: int) -> list[object]:
+    """OSM: FLUX 3 Klein. Like FLUX.2 Klein (references as reference latents), sampled with ComfyUI's
+    own schedule for the model."""
+    model = _model_loras(b, _load_unet(b, params), params)
+    clip = _load_encoder(b, params.textEncoder or FLUX3_TEXT_ENCODER, "flux3")
+    vae = b.add("VAELoader", vae_name=KLEIN_VAE)
+    positive = b.add("CLIPTextEncode", clip=clip, text=params.prompt)
+    if params.cfg > 1.0:
+        negative = b.add("CLIPTextEncode", clip=clip, text=params.negativePrompt)
+    else:
+        negative = b.add("ConditioningZeroOut", conditioning=positive)
+    for name in references:
+        scaled = b.add("ImageScaleToTotalPixels", image=b.add("LoadImage", image=name), upscale_method="lanczos",
+                       megapixels=1.0, resolution_steps=16)
+        latent = b.add("VAEEncode", pixels=scaled, vae=vae)
+        positive = b.add("ReferenceLatent", conditioning=positive, latent=latent)
+        negative = b.add("ReferenceLatent", conditioning=negative, latent=latent)
+    empty = b.add("EmptyFlux2LatentImage", width=params.width, height=params.height, batch_size=1)
+    samples = b.add("KSampler", model=model, seed=seed, steps=params.steps, cfg=params.cfg, sampler_name="euler",
+                    scheduler="simple", positive=positive, negative=negative, latent_image=empty, denoise=1.0)
+    return b.add("VAEDecode", samples=samples, vae=vae)
+
+
+def _qwen_image_21(b: _Builder, params: ComfyImageParams, references: Sequence[str], seed: int) -> list[object]:
+    """OSM: Qwen Image 2.1. Its encoder node reads the references and splices their latents in."""
+    model = _model_loras(b, _load_unet(b, params), params)
+    clip = _load_encoder(b, params.textEncoder or QWEN21_TEXT_ENCODER, "qwen_image")
+    vae = b.add("VAELoader", vae_name=QWEN21_VAE)
+    images = {f"images.image_{index}": b.add("LoadImage", image=name) for index, name in enumerate(references, start=1)}
+    encode = b.add("TextEncodeQwenImage21", clip=clip, prompt=params.prompt, negative_prompt=params.negativePrompt,
+                   vae=vae, resolution=1024, **images)
+    empty = b.add("EmptyLatentImage", width=params.width, height=params.height, batch_size=1)
+    samples = b.add("KSampler", model=model, seed=seed, steps=params.steps, cfg=params.cfg, sampler_name="er_sde",
+                    scheduler="simple", positive=encode, negative=_out(encode, 1), latent_image=empty, denoise=1.0)
+    return b.add("VAEDecode", samples=samples, vae=vae)
+
+
 def plan_graph(params: ComfyImageParams, references: Sequence[str], seed: int) -> Graph:
     """The ComfyUI API workflow for one image. ``references`` are names ComfyUI's LoadImage takes."""
     if params.family in ("sd15", "sdxl") and params.source != "checkpoints":
@@ -301,6 +351,10 @@ def plan_graph(params: ComfyImageParams, references: Sequence[str], seed: int) -
         image = _z_image(b, params, seed)
     elif params.family == "qwen-image-edit":
         image = _qwen_edit(b, params, references, seed)
+    elif params.family == "flux3-klein":
+        image = _flux3_klein(b, params, references, seed)
+    elif params.family == "qwen-image-21":
+        image = _qwen_image_21(b, params, references, seed)
     else:
         image = _checkpoint(b, params, seed)
     b.add("SaveImage", images=image, filename_prefix=OUTPUT_PREFIX)

@@ -15,10 +15,10 @@ import { LoraRows, type LoraRow } from './ImageStudioPage'
 import {
   type Orientation,
   VIDEO_MAX_LORAS,
-  VIDEO_MAX_REFERENCES,
   type VideoFamilyDefaults,
   type VideoModelEntry,
   type VideoStudioCatalog,
+  addReferences,
   clampSeconds,
   expectedWait,
   videoFormError,
@@ -252,10 +252,10 @@ export function VideoStudioScreen() {
                 </div>
               ))}
             </div>
-            {references.length < VIDEO_MAX_REFERENCES ? (
+            {references.length < defaults.maxReferences ? (
               <Button appearance="neutral" hierarchy="secondary" size="sm" label="Add image" leftIcon={<ImageIcon size={14} />}
                 onClick={() => void pickImages(true).then((paths) =>
-                  setReferences((current) => [...current, ...paths.filter((p) => !current.includes(p))].slice(0, VIDEO_MAX_REFERENCES)))} />
+                  setReferences((current) => addReferences(current, paths, defaults)))} />
             ) : null}
           </section>
         ) : null}

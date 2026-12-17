@@ -1618,6 +1618,11 @@ class FakeComfyUIClient:
         self.calls: list[str] = []
         # The osm_free_vram add-on is installed in this ComfyUI.
         self.free_models_installed = True
+        # Node class names ComfyUI has (custom nodes such as the LTX MSR guide).
+        self.nodes: set[str] = set()
+
+    def has_node(self, base_url: str, class_type: str) -> bool:
+        return class_type in self.nodes
 
     def list_models(self, base_url: str, folder: str) -> tuple[str, ...]:
         if self.unreachable is not None:

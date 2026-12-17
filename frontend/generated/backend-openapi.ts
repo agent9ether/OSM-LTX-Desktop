@@ -2928,7 +2928,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit" | "flux3-klein" | "qwen-image-21";
             /** Height */
             height: number;
             /** Label */
@@ -2960,7 +2960,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit" | "flux3-klein" | "qwen-image-21";
             /** Label */
             label: string;
             /** Name */
@@ -2982,7 +2982,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit";
+            family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit" | "flux3-klein" | "qwen-image-21";
             /**
              * Height
              * @default 1024
@@ -3029,7 +3029,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v" | "ltx25-msr";
             /** Fastavailable */
             fastAvailable: boolean;
             /** Faststeps */
@@ -3042,6 +3042,8 @@ export interface components {
             height: number;
             /** Label */
             label: string;
+            /** Maxreferences */
+            maxReferences: number;
             /** Maxseconds */
             maxSeconds: number;
             /**
@@ -3073,7 +3075,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v" | "ltx25-msr";
             /** Label */
             label: string;
             /** Minfreeramgb */
@@ -3099,7 +3101,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v";
+            family: "h3" | "wan22-i2v" | "wan22-t2v" | "wan22-ti2v" | "wan21-i2v" | "wan21-t2v" | "ltx25-msr";
             /**
              * Fast
              * @default true

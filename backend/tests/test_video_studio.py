@@ -48,7 +48,6 @@ WAN22_LORAS = [
         "wan2.2_s2v_14B_fp8_scaled.safetensors",
         "wan2.1_vace_1.3B_fp16.safetensors",
         "InfiniteTalk\\Wan2_1-InfiniteTalk-Single_fp16.safetensors",
-        "ltx-2.5-22b-distilled-Q5_K_M.gguf",
         "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
         "Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf",
     ],
@@ -165,7 +164,9 @@ def test_fast_wan21_runs_its_speed_lora_at_4_steps_cfg_1_with_lcm() -> None:
 
 @pytest.mark.parametrize(
     ("family", "seconds", "frames"),
-    [("wan22-i2v", 5.0, 81), ("wan22-i2v", 3.0, 49), ("wan22-i2v", 30.0, 121), ("h3", 5.2, 124), ("h3", 1.0, 22)],
+    [("wan22-i2v", 5.0, 81), ("wan22-i2v", 3.0, 49), ("wan22-i2v", 30.0, 121), ("h3", 5.2, 124), ("h3", 1.0, 22),
+     # OSM 15: LTX takes 8n+1 frames at 24 fps.
+     ("ltx25-msr", 5.0, 121), ("ltx25-msr", 3.1, 73), ("ltx25-msr", 30.0, 241)],
 )
 def test_clip_lengths_become_frame_counts_the_model_takes(family: str, seconds: float, frames: int) -> None:
     assert frame_count(family, seconds) == frames  # pyright: ignore[reportArgumentType]
@@ -242,6 +243,95 @@ def test_image_to_video_with_a_start_frame_is_queued(client, tmp_path: Path) -> 
     response = client.post(_CREATE, json=_body(_image_asset(client, tmp_path)))
     assert response.status_code == 200, response.text
     assert response.json()["feature"] == "comfy-video"
+
+
+# --- OSM: LTX 2.5 multi-subject reference (MSR) --------------------------------------------------
+
+LTX = "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"
+LTX_GGUF = "ltx-2.5-22b-distilled-Q5_K_M.gguf"
+MSR_LORA = "LTX-2.5-Licon-MSR-V2.safetensors"
+MSR_NODE = "ComfyUILTX25MSRMultiReferenceGuide"
+
+
+def _msr(**fields: object) -> ComfyVideoParams:
+    return _params(model=LTX, family="ltx25-msr", source="diffusion_models", width=832, height=480, **fields)
+
+
+def _msr_plan(references: list[str]):
+    return plan_video(_msr(), start_frame=None, references=references, seed=3, loras=[MSR_LORA, "wan_style.safetensors"])
+
+
+# OSM 10
+@pytest.mark.parametrize(("loras", "nodes", "listed"), [
+    ((MSR_LORA,), {MSR_NODE}, True),
+    ((), {MSR_NODE}, False),
+    ((MSR_LORA,), set(), False),
+])
+def test_ltx_models_are_offered_for_msr_only_when_comfyui_has_the_lora_and_the_node(
+    client, fake_services, loras, nodes, listed
+) -> None:
+    fake = fake_services.comfyui_client
+    fake.folders = {"diffusion_models": (LTX,), "unet_gguf": (LTX_GGUF,), "loras": loras}
+    fake.nodes = nodes
+    catalog = client.get("/api/video-studio/catalog").json()
+    msr = {entry["name"] for entry in catalog["models"] if entry["family"] == "ltx25-msr"}
+    assert msr == ({LTX, LTX_GGUF} if listed else set())
+
+
+# OSM 11
+def test_msr_loads_its_lora_through_the_msr_loader_and_passes_its_slots_to_the_guide() -> None:
+    graph = _msr_plan(["osm/a.png"]).graph
+    loader = _nodes(graph, "ComfyUILTX25MSRICLoRALoader")
+    assert len(loader) == 1 and _input(graph, loader[0], "lora_name") == MSR_LORA
+    guide = _nodes(graph, MSR_NODE)[0]
+    assert _input(graph, guide, "msr_parameters") == [loader[0], 1]
+    guider = _nodes(graph, "CFGGuider")[0]
+    assert _input(graph, guider, "model") == [loader[0], 0]
+    assert all(_input(graph, n, "lora_name") != MSR_LORA for n in _nodes(graph, "LoraLoaderModelOnly"))
+
+
+# OSM 12
+def test_msr_references_fill_pictures_1_to_4_then_the_background_in_order() -> None:
+    names = [f"osm/{n}.png" for n in ("a", "b", "c", "d", "e")]
+    graph = _msr_plan(names).graph
+    guide = _nodes(graph, MSR_NODE)[0]
+    slots = ["pic1", "pic2", "pic3", "pic4", "background"]
+    assert [_input(graph, _upstream(graph, guide, slot), "image") for slot in slots] == names
+
+
+def test_a_sixth_msr_reference_is_refused(client, tmp_path: Path) -> None:
+    refs = tuple(_image_asset(client, tmp_path, f"r{i}.png") for i in range(6))
+    body = _body(references=refs, model=LTX, family="ltx25-msr", source="diffusion_models")
+    assert client.post(_CREATE, json=body).status_code == 422
+
+
+# OSM 13
+def test_h3_still_takes_at_most_3_references(client, tmp_path: Path) -> None:
+    refs = tuple(_image_asset(client, tmp_path, f"r{i}.png") for i in range(4))
+    body = _body(references=refs, model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3")
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "at most 3 reference images" in response.text
+
+
+# OSM 14
+def test_msr_without_a_reference_is_refused(client) -> None:
+    body = _body(model=LTX, family="ltx25-msr", source="diffusion_models")
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "needs at least one reference image" in response.text
+
+
+# OSM 16
+def test_an_msr_clip_is_saved_with_the_sound_ltx_makes() -> None:
+    graph = _msr_plan(["osm/a.png"]).graph
+    concat = _nodes(graph, "LTXVConcatAVLatent")[0]
+    assert graph[_upstream(graph, concat, "audio_latent")]["class_type"] == "LTXVEmptyLatentAudio"
+    save = _nodes(graph, "VHS_VideoCombine")[0]
+    audio = _upstream(graph, save, "audio")
+    assert graph[audio]["class_type"] == "LTXVAudioVAEDecode"
+    separated = _input(graph, audio, "samples")
+    assert graph[str(separated[0])]["class_type"] == "LTXVSeparateAVLatent" and separated[1] == 1  # pyright: ignore[reportIndexIssue]
 
 
 # --- RAM ---------------------------------------------------------------------------------------
@@ -423,3 +513,13 @@ def test_free_now_restarts_comfyui_when_the_addon_is_missing(client, test_state,
     assert body["freed"] is True
     assert fake_services.comfyui_restarter.restarts == [(r"E:\scripts\comfy-service.ps1", "http://127.0.0.1:8188")]
 
+
+
+# OSM: measured 2026-12-17 (Q5 used 19.2 GB, Q6 22.8 GB) plus a 4 GB margin.
+@pytest.mark.parametrize(
+    ("name", "need"),
+    [("ltx-2.5-22b-distilled-Q5_K_M.gguf", 23.0), ("ltx-2.5-22b-distilled-uncensored-v1.1-Q6_K.gguf", 27.0)],
+)
+def test_ltx_gguf_ram_need_covers_what_it_used(name: str, need: float) -> None:
+    """Bug: the estimate is below what the build used, so a job starts and runs the PC out of RAM."""
+    assert min_free_ram_gb("ltx25-msr", "unet_gguf", name) >= need

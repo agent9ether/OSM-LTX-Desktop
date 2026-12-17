@@ -8,7 +8,6 @@ export type VideoFamilyDefaults = components['schemas']['ComfyVideoFamilyDefault
 export type VideoFamily = VideoFamilyDefaults['family']
 
 export const VIDEO_MAX_LORAS = 4
-export const VIDEO_MAX_REFERENCES = 3
 export const VIDEO_MIN_SECONDS = 1
 
 export type Orientation = 'portrait' | 'landscape'
@@ -22,6 +21,11 @@ export function videoSize(defaults: VideoFamilyDefaults, orientation: Orientatio
   const long = Math.max(defaults.width, defaults.height)
   const short = Math.min(defaults.width, defaults.height)
   return orientation === 'portrait' ? { width: short, height: long } : { width: long, height: short }
+}
+
+/** The references after adding `added`: no repeats, at most what the family takes (H3 3, LTX multi-subject 5). */
+export function addReferences(current: string[], added: string[], defaults: VideoFamilyDefaults): string[] {
+  return [...current, ...added.filter((path) => !current.includes(path))].slice(0, defaults.maxReferences)
 }
 
 /** A length the family can make, in seconds. */

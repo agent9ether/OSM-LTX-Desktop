@@ -2854,7 +2854,7 @@ class OpenJutsuStatusResponse(BaseModel):
 
 
 # OSM: Image Studio. Image models that run on the user's ComfyUI (services/comfyui).
-ComfyImageFamily: TypeAlias = Literal["flux2-klein", "z-image", "sd15", "sdxl", "qwen-image-edit"]
+ComfyImageFamily: TypeAlias = Literal["flux2-klein", "z-image", "sd15", "sdxl", "qwen-image-edit", "flux3-klein", "qwen-image-21"]
 # Where ComfyUI keeps the model file, which decides the loader node.
 ComfyImageModelSource: TypeAlias = Literal["diffusion_models", "unet_gguf", "checkpoints"]
 COMFY_IMAGE_MAX_LORAS = 6
@@ -2943,11 +2943,12 @@ class ImageStudioFailureResponse(BaseModel):
 
 
 # OSM: Video Studio. Video models that run on the user's ComfyUI (services/features/video/comfy_video.py).
-ComfyVideoFamily: TypeAlias = Literal["h3", "wan22-i2v", "wan22-t2v", "wan22-ti2v", "wan21-i2v", "wan21-t2v"]
+ComfyVideoFamily: TypeAlias = Literal["h3", "wan22-i2v", "wan22-t2v", "wan22-ti2v", "wan21-i2v", "wan21-t2v", "ltx25-msr"]
 ComfyVideoModelSource: TypeAlias = Literal["diffusion_models", "unet_gguf"]
 ComfyVideoInputRule: TypeAlias = Literal["none", "optional", "required"]
 COMFY_VIDEO_MAX_LORAS = 4
-COMFY_VIDEO_MAX_REFERENCES = 3
+# The most any video family takes (LTX multi-subject reference); each family has its own limit.
+COMFY_VIDEO_MAX_REFERENCES = 5
 COMFY_VIDEO_MIN_SIDE = 256
 COMFY_VIDEO_MAX_SIDE = 1920
 
@@ -3022,6 +3023,8 @@ class ComfyVideoFamilyDefaults(BaseModel):
     references: ComfyVideoInputRule
     usesNegativePrompt: bool
     hasAudio: bool
+    # The most reference images this family takes.
+    maxReferences: int
 
 
 class VideoStudioCatalogResponse(BaseModel):

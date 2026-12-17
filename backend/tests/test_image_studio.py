@@ -30,7 +30,6 @@ from tests.http_error_assertions import assert_http_error
         ("wan2.2_t2v_high_noise_14B_fp8.safetensors", "diffusion_models"),
         ("ltx-2.3-22b-distilled-1.1.safetensors", "diffusion_models"),
         ("h3_dit_bf16.safetensors", "diffusion_models"),
-        ("flux3_image_klein_sd_int8_convrot.safetensors", "diffusion_models"),
         ("sam3.1.safetensors", "checkpoints"),
     ],
 )
@@ -54,6 +53,28 @@ def test_video_and_segmentation_models_are_not_offered_as_image_models(
 )
 def test_image_models_are_put_in_their_family(name: str, source: ComfyImageModelSource, family: str) -> None:
     assert family_of(name, source) == family
+
+
+# OSM 1, 2
+@pytest.mark.parametrize(
+    ("name", "source", "family"),
+    [
+        ("flux3_image_klein_sd_int8_convrot.safetensors", "diffusion_models", "flux3-klein"),
+        ("FLUX-3-Image-Klein-Q8_0.gguf", "unet_gguf", "flux3-klein"),
+        ("qwen-image-2.1-step90000-Q8_0.gguf", "unet_gguf", "qwen-image-21"),
+        ("qwen_image_2.1_int8_convrot.safetensors", "diffusion_models", "qwen-image-21"),
+        ("chatrlabs_qwen_image21_step90000_bf16.safetensors", "diffusion_models", "qwen-image-21"),
+    ],
+)
+def test_flux3_klein_and_qwen_image_21_get_their_own_family(name: str, source: ComfyImageModelSource, family: str) -> None:
+    """Bug: they are hidden, or put in FLUX.2 Klein / Qwen Image Edit and run with the wrong encoder."""
+    assert family_of(name, source) == family
+
+
+# OSM 8
+@pytest.mark.parametrize("name", ["flux3_t2v_bf16.safetensors", "flux3_video_dev_int8.safetensors"])
+def test_flux3_video_models_are_still_not_image_models(name: str) -> None:
+    assert family_of(name, "diffusion_models") is None
 
 
 # --- Workflows ---------------------------------------------------------------------------------
@@ -164,6 +185,77 @@ def test_z_image_loads_its_encoder_vae_and_sampler() -> None:
     assert (_input(graph, encoder, "clip_name"), _input(graph, encoder, "type")) == ("qwen_3_4b.safetensors", "lumina2")
     decode = _nodes(graph, "VAEDecode")[0]
     assert _input(graph, _upstream(graph, decode, "vae"), "vae_name") == "z_image_turbo_vae.safetensors"
+
+
+def _encoder_of(graph: Graph, encode: str) -> tuple[object, object]:
+    loader = _upstream(graph, encode, "clip")
+    return _input(graph, loader, "clip_name"), _input(graph, loader, "type")
+
+
+def _vae_of(graph: Graph) -> object:
+    return _input(graph, _upstream(graph, _nodes(graph, "VAEDecode")[0], "vae"), "vae_name")
+
+
+def _flux3(**fields: object) -> ComfyImageParams:
+    return _params(model="flux3_image_klein_sd_int8_convrot.safetensors", family="flux3-klein", steps=16, **fields)
+
+
+def _qwen21(**fields: object) -> ComfyImageParams:
+    base: dict[str, object] = {"model": "qwen-image-2.1-step90000-Q8_0.gguf", "family": "qwen-image-21", "source": "unet_gguf",
+                               "steps": 35, "cfg": 5.0, "width": 832, "height": 1216}
+    base.update(fields)
+    return _params(**base)
+
+
+# OSM 3
+def test_flux3_klein_loads_its_own_encoder_type_and_the_flux2_vae() -> None:
+    graph = plan_graph(_flux3(), [], seed=5)
+    sampler = _nodes(graph, "KSampler")[0]
+    assert _encoder_of(graph, _upstream(graph, sampler, "positive")) == ("qwen3vl_4b_fp8_scaled.safetensors", "flux3")
+    assert _vae_of(graph) == "flux2-vae.safetensors"
+    assert graph[_upstream(graph, sampler, "latent_image")]["class_type"] == "EmptyFlux2LatentImage"
+
+
+# OSM 4
+def test_flux3_klein_reference_images_condition_both_sides() -> None:
+    graph = plan_graph(_flux3(cfg=2.0), ["osm/mari.png", "osm/dale.png"], seed=5)
+    sampler = _nodes(graph, "KSampler")[0]
+    assert {_input(graph, n, "image") for n in _nodes(graph, "LoadImage")} == {"osm/mari.png", "osm/dale.png"}
+    for side in ("positive", "negative"):
+        references = _chain(graph, sampler, side, "ReferenceLatent", through="conditioning")
+        assert len(references) == 2
+        assert {_upstream(graph, n, "latent") for n in references} == set(_nodes(graph, "VAEEncode"))
+
+
+# OSM 5
+def test_qwen_image_21_uses_the_chosen_size_and_the_negative_prompt() -> None:
+    graph = plan_graph(_qwen21(negativePrompt="blurry, extra fingers"), [], seed=5)
+    sampler = _nodes(graph, "KSampler")[0]
+    latent = _upstream(graph, sampler, "latent_image")
+    assert (_input(graph, latent, "width"), _input(graph, latent, "height")) == (832, 1216)
+    encode = _upstream(graph, sampler, "positive")
+    assert graph[encode]["class_type"] == "TextEncodeQwenImage21"
+    assert _input(graph, sampler, "negative") == [encode, 1]
+    assert _input(graph, encode, "negative_prompt") == "blurry, extra fingers"
+    assert (_input(graph, sampler, "steps"), _input(graph, sampler, "cfg")) == (35, 5.0)
+
+
+# OSM 6
+def test_qwen_image_21_reference_images_reach_its_encoder_with_the_vae() -> None:
+    graph = plan_graph(_qwen21(), ["osm/mari.png", "osm/dale.png"], seed=5)
+    encode = _nodes(graph, "TextEncodeQwenImage21")[0]
+    loads = [_input(graph, _upstream(graph, encode, f"images.image_{i}"), "image") for i in (1, 2)]
+    assert loads == ["osm/mari.png", "osm/dale.png"]
+    assert _upstream(graph, encode, "vae") == _upstream(graph, _nodes(graph, "VAEDecode")[0], "vae")
+
+
+# OSM 7
+def test_qwen_image_21_loads_its_encoder_and_vae() -> None:
+    graph = plan_graph(_qwen21(), [], seed=5)
+    encode = _nodes(graph, "TextEncodeQwenImage21")[0]
+    assert _encoder_of(graph, encode) == ("qwen3vl_8b_int8_convrot.safetensors", "qwen_image")
+    assert _vae_of(graph) == "qwen_image_2.1_vae_bf16.safetensors"
+    assert graph[_upstream(graph, _nodes(graph, "KSampler")[0], "model")]["class_type"] == "UnetLoaderGGUF"
 
 
 # --- Create ------------------------------------------------------------------------------------

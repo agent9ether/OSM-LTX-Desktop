@@ -774,6 +774,8 @@ class QueuedGenerationHandler:
             raise HTTPError(422, f"{info.label} needs at least one reference image.", code="INVALID_GENERATION_SPEC")
         if info.references == "none" and req.inputs.references:
             raise HTTPError(422, f"{info.label} does not take reference images.", code="INVALID_GENERATION_SPEC")
+        if len(req.inputs.references) > info.max_references:
+            raise HTTPError(422, f"{info.label} takes at most {info.max_references} reference images.", code="INVALID_GENERATION_SPEC")
         spec: dict[str, JsonValue] = {
             "params": req.params.model_dump(mode="json"),
             "inputs": req.inputs.model_dump(mode="json"),

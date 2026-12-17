@@ -307,3 +307,24 @@ def test_the_instructions_name_both_comfyui_video_tools(client, setup_agent):
     instructions = provider.instructions[-1]
     assert "list_comfyui_video_models" in instructions and "generate_comfyui_video" in instructions
     assert "MiniMax H3" in instructions
+
+
+
+# OSM 18
+def test_msr_takes_5_references_and_is_not_queued_without_one(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the assistant refuses 5 references on LTX multi-subject reference, or queues it with none."""
+    provider, _ = setup_agent
+    ltx = "ltx-2.5-22b-distilled-Q5_K_M.gguf"
+    comfy.folders = {**comfy.folders, "unet_gguf": (*comfy.folders["unet_gguf"], ltx),
+                     "loras": (*comfy.folders["loras"], "LTX-2.5-Licon-MSR-V2.safetensors")}
+    comfy.nodes = {"ComfyUILTX25MSRMultiReferenceGuide"}
+    refs = [image(client, tmp_path, f"face{i}.png") for i in range(5)]
+
+    body, _ = run(client, provider, video_call({"model": ltx}), text="Make the clip")
+    assert nothing_queued(test_state)
+    assert "needs at least one reference image" in saved_history(test_state, body["request_id"])
+
+    _, response = run(client, provider, video_call({"model": ltx}, job_number=2, references=refs))
+    spec = last_generation(response, client)["spec"]
+    assert spec["params"]["family"] == "ltx25-msr"
+    assert spec["inputs"]["references"] == [{"assetId": asset_id} for asset_id in refs]

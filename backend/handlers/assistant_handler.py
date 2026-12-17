@@ -83,8 +83,9 @@ Images
 - For a still image, call list_image_models, then generate_image. Model: the one the
   user names, else the previous image's in this chat, else the first available one.
   Use only LoRAs from that model's lora_list and text encoders from its text_encoders.
-- Reference images: FLUX.2 Klein takes up to 3 to keep a person's or object's look;
-  Qwen Image Edit needs the image to edit; other models take none. Pass image asset IDs.
+- Reference images: FLUX.2 Klein, FLUX 3 Klein and Qwen Image 2.1 take up to 3 to keep a
+  person's or object's look; Qwen Image Edit needs the image to edit; other models take
+  none. Pass image asset IDs. In a Qwen Image 2.1 prompt, name them "Picture 1", "Picture 2".
 - Write an image prompt as one paragraph describing subject, setting, composition,
   lighting and style. No camera motion, sound or dialogue.
 - A finished image can start a video with image_to_video or go into run_ingredients.
@@ -94,11 +95,15 @@ Images
 
 ComfyUI video models
 - Besides OSM's LTX models (list_video_models), the user may have ComfyUI video models:
-  MiniMax H3 and Wan. Call list_comfyui_video_models, then generate_comfyui_video, when
-  the user names one of them, or asks to keep a person's look from a photo with sound.
+  MiniMax H3, Wan and LTX 2.5 multi-subject reference. Call list_comfyui_video_models, then
+  generate_comfyui_video, when the user names one of them, or asks to keep a person's look
+  from a photo with sound.
 - MiniMax H3 keeps the look of 1 to 3 reference images and makes sound with the
   picture: describe what is heard in sound. Wan image-to-video needs a start frame;
-  Wan text-to-video takes text only. References and start frames are image asset IDs,
+  Wan text-to-video takes text only. LTX 2.5 multi-subject reference keeps 1 to 5
+  references (people, clothes, objects; the 5th is the background) with sound: in the
+  prompt, call them "Image 1", "Image 2" in the order passed and say who does what.
+  References and start frames are image asset IDs,
   such as a finished generate_image output.
 - Each model lists the free RAM it needs to start. When free_ram_gb is lower, say so
   when queueing. If a ComfyUI job fails, tell the user its failure reason.

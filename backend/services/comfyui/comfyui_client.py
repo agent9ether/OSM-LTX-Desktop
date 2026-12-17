@@ -59,6 +59,10 @@ class ComfyUIClient(Protocol):
         is busy or unreachable."""
         ...
 
+    def has_node(self, base_url: str, class_type: str) -> bool:
+        """OSM: ComfyUI has this node class (a custom node is installed). False also when unreachable."""
+        ...
+
     def has_free_models(self, base_url: str) -> bool:
         """The osm_free_vram add-on is installed. False also when ComfyUI is unreachable."""
         ...

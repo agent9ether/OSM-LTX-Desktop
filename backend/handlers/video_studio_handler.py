@@ -12,7 +12,7 @@ from api_types import (
     VideoStudioCatalogResponse,
 )
 from services.comfyui.comfyui_client import ComfyUIClient, ComfyUIError
-from services.features.video.comfy_video import catalog_models, family_defaults, video_loras
+from services.features.video.comfy_video import MSR_GUIDE_NODE, catalog_models, family_defaults, msr_lora, video_loras
 
 _MODEL_SOURCES: tuple[ComfyVideoModelSource, ...] = ("diffusion_models", "unet_gguf")
 
@@ -83,7 +83,7 @@ class VideoStudioHandler:
         return VideoStudioCatalogResponse(
             comfyuiUrl=url,
             comfyuiReachable=True,
-            models=catalog_models(lists),
+            models=catalog_models(lists, msr_ready=msr_lora(loras) is not None and self._client.has_node(url, MSR_GUIDE_NODE)),
             families=family_defaults(loras),
             loras=video_loras(loras),
             freeRamGb=free,

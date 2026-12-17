@@ -137,7 +137,7 @@ def check_image_asset(deps: AssistantDeps, asset_id: str) -> None:
 
 def _check_references(deps: AssistantDeps, asset_ids: list[str], rule: ReferenceRule, label: str) -> list[InputAssetRef]:
     if rule == "none" and asset_ids:
-        raise ModelRetry(f"{label} takes no reference images. Use a FLUX.2 Klein model for references, "
+        raise ModelRetry(f"{label} takes no reference images. Use FLUX.2 Klein, FLUX 3 Klein or Qwen Image 2.1 for references, "
                          "or Qwen Image Edit to edit an image, or leave the references out.")
     if rule == "required" and not asset_ids:
         raise ModelRetry(f"{label} edits an image: it needs the image to edit in reference_asset_ids. Ask the user for it.")
