@@ -13,7 +13,7 @@ import pytest
 import httpx
 from openai import APIConnectionError, APITimeoutError
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPart, ToolCallPart
 
 from assistant_limits import ASSISTANT_LIMITS
 from api_types import CreateTextToVideoRequest, DownloadSpec, DownloadVariant, IcLoraSettings, LTXLocalModelId, TextToVideoParams
@@ -1457,3 +1457,110 @@ def test_server_model_list_comes_from_the_server_and_a_dead_server_is_a_clear_er
     assert listed.json()["models"] == ["org/qwen3-27b", "gemma-3-12b"]
     assert dead.status_code == 502
     assert dead.json()["code"] == "ASSISTANT_SERVER_UNAVAILABLE"
+
+
+# ---- OSM: the history limit follows the context LM Studio loaded the model with -----------------
+
+class _LMStudio:
+    """A fake LM Studio. `models` is the /api/v0/models list; None answers 404 like other OpenAI-compatible servers."""
+
+    def __init__(self, models):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+
+        listing = models
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                found = listing is not None and self.path == "/api/v0/models"
+                body = json.dumps({"object": "list", "data": listing or []}).encode()
+                self.send_response(200 if found else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = Thread(target=self.server.serve_forever, daemon=True)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_exc):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+
+def _loaded(model_id, context):
+    return {"id": model_id, "type": "llm", "state": "loaded", "loaded_context_length": context, "max_context_length": 262144}
+
+
+def _use_server(test_state, url, model="org/qwen3-27b"):
+    settings = test_state.state.app_settings
+    settings.assistant_provider, settings.assistant_server_url, settings.assistant_server_model = "server", url, model
+
+
+def test_server_history_limit_grows_with_the_context_lm_studio_loaded(client, test_state, fake_services):
+    """Bug: the history limit stays at 32 KB when LM Studio reports a 144K context, so long chats stop with "too large"."""
+    provider = fake_services.assistant_provider
+    long_reply = "Here is the plan. " + "detail " * 6000
+    with _LMStudio([_loaded("org/qwen3-27b", 144384)]) as lm:
+        _use_server(test_state, lm.url)
+        assert test_state.assistant.server_history_bytes() > ASSISTANT_LIMITS.local_history_bytes
+        first = request_body("Plan a long video")
+        provider.responses.append(say(long_reply))
+        assert client.post("/api/assistant/turn", json=first).status_code == 200
+        provider.responses.append(say("Continuing."))
+        followup = client.post("/api/assistant/turn", json={**request_body("Continue"), "conversation_id": first["conversation_id"]})
+
+    assert followup.status_code == 200, followup.text
+    assert followup.json()["text"] == "Continuing."
+    assert long_reply in ModelMessagesTypeAdapter.dump_json(provider.messages[-1]).decode()
+
+
+def test_server_history_limit_shrinks_for_a_small_context(test_state):
+    """Bug: an 8K-token context still gets the 32 KB limit, so requests overflow the model."""
+    with _LMStudio([_loaded("org/qwen3-27b", 8192)]) as lm:
+        _use_server(test_state, lm.url)
+        limit = test_state.assistant.server_history_bytes()
+
+    assert 0 < limit < ASSISTANT_LIMITS.local_history_bytes
+
+
+def test_server_history_limit_is_capped_for_a_huge_context(test_state):
+    """Bug: a 1M-token context sends multi-megabyte prompts that take minutes to read."""
+    with _LMStudio([_loaded("org/qwen3-27b", 1_048_576)]) as lm:
+        _use_server(test_state, lm.url)
+        limit = test_state.assistant.server_history_bytes()
+
+    assert limit == ASSISTANT_LIMITS.cloud_history_bytes
+
+
+@pytest.mark.parametrize("models", [None, [{"id": "org/qwen3-27b", "type": "llm", "state": "not-loaded", "max_context_length": 262144}]])
+def test_server_without_a_reported_context_keeps_the_default_limit(client, test_state, fake_services, models):
+    """Bug: a server that does not report a loaded context (another OpenAI-compatible server, or the model
+    not loaded yet) makes the turn fail instead of using the 32 KB default."""
+    with _LMStudio(models) as lm:
+        _use_server(test_state, lm.url)
+        limit = test_state.assistant.server_history_bytes()
+        fake_services.assistant_provider.responses.append(say("Hello."))
+        response = client.post("/api/assistant/turn", json=request_body("Hello"))
+
+    assert limit == ASSISTANT_LIMITS.local_history_bytes
+    assert response.status_code == 200, response.text
+    assert response.json()["text"] == "Hello."
+
+
+def test_server_history_limit_uses_the_selected_models_context(test_state):
+    """Bug: the context of another loaded model is used, so the limit fits the wrong model."""
+    with _LMStudio([_loaded("gemma-3-12b", 1_048_576), _loaded("org/qwen3-27b", 8192)]) as lm:
+        _use_server(test_state, lm.url)
+        limit = test_state.assistant.server_history_bytes()
+
+    assert limit < ASSISTANT_LIMITS.local_history_bytes

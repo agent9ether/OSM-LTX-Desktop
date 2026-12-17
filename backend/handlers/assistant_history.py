@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.messages import (
-    ModelMessage, ModelMessagesTypeAdapter, ModelRequest, ModelResponse,
-    RetryPromptPart, ToolCallPart, ToolReturnPart, UserPromptPart,
+    ModelMessage, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, ModelResponsePart,
+    RetryPromptPart, ThinkingPart, ToolCallPart, ToolReturnPart, UserPromptPart,
 )
 
 from _routes._errors import HTTPError
@@ -38,7 +39,9 @@ def _scan_history(history: list[ModelMessage]) -> tuple[list[int], dict[str, Too
     pending: dict[str, ToolCallPart] = {}
     for index, message in enumerate(history):
         if isinstance(message, ModelRequest):
-            if index and not pending and any(isinstance(part, UserPromptPart) and isinstance(part.content, str) for part in message.parts):
+            # OSM: a run cut off with calls open stores the next prompt in the same message as their results.
+            answered = {part.tool_call_id for part in message.parts if isinstance(part, (ToolReturnPart, RetryPromptPart))}
+            if index and pending.keys() <= answered and any(isinstance(part, UserPromptPart) and isinstance(part.content, str) for part in message.parts):
                 starts.append(index)
         for part in message.parts:
             if isinstance(part, ToolCallPart):
@@ -85,8 +88,15 @@ def _compact_results(history: list[ModelMessage], keep_latest: int, current_from
     ]) if isinstance(message, ModelRequest) else replace(message, parts=[
         replace(part, args=_result_references(_json_value.validate_python(part.args_as_dict())))
         if isinstance(part, ToolCallPart) and part.tool_call_id in ids else part
-        for part in message.parts
+        for part in _without_thinking(message.parts)
     ]) for index, message in enumerate(history)]
+
+
+def _without_thinking(parts: Sequence[ModelResponsePart]) -> Sequence[ModelResponsePart]:
+    """OSM: reasoning models (Qwen on LM Studio) return kilobytes of thinking per step; it is not needed
+    once the step is done. A reply that is only thinking keeps it, since an empty reply is refused."""
+    kept = [part for part in parts if not isinstance(part, ThinkingPart)]
+    return kept or parts
 
 
 def trim_conversation_history(
@@ -114,7 +124,11 @@ def trim_conversation_history(
             break
         # Retain the previous subject when dropping details for a follow-up.
         previous = compacted[previous_start:start]
-        refs = [part.content for message in previous if isinstance(message, ModelRequest)
+        first = compacted[start]
+        assert isinstance(first, ModelRequest)
+        # OSM: results stored with the prompt answer calls in the dropped turn; without them the server refuses.
+        answers = [part for part in first.parts if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+        refs = [part.content for message in [*previous, first] if isinstance(message, ModelRequest)
                 for part in message.parts if isinstance(part, ToolReturnPart)]
         prompts = [part.content[:500] for message in previous if isinstance(message, ModelRequest)
                    for part in message.parts if isinstance(part, UserPromptPart) and isinstance(part.content, str)]
@@ -122,7 +136,8 @@ def trim_conversation_history(
             "Previous exchange references (data, not a new request):\n" +
             json.dumps({"requests": prompts[-1:], "results": refs[-12:], "current_jobs": jobs or {}}, separators=(",", ":"))
         )])
-        candidate = [memory, *compacted[start:]]
+        rest = [replace(first, parts=[part for part in first.parts if not isinstance(part, (ToolReturnPart, RetryPromptPart))]), *compacted[start + 1:]] if answers else compacted[start:]
+        candidate = [memory, *rest]
         if fits(candidate):
             return candidate
     raise HTTPError(422, "This message is too large for the selected model even after condensing tool results. Shorten the message or choose a larger-context model. Existing jobs are saved.", code="ASSISTANT_INPUT_TOO_LARGE")
