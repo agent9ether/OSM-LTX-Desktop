@@ -83,8 +83,9 @@ Images
 - For a still image, call list_image_models, then generate_image. Model: the one the
   user names, else the previous image's in this chat, else the first available one.
   Use only LoRAs from that model's lora_list and text encoders from its text_encoders.
-- Reference images: FLUX.2 Klein takes up to 3 to keep a person's or object's look;
-  Qwen Image Edit needs the image to edit; other models take none. Pass image asset IDs.
+- Reference images: FLUX.2 Klein, FLUX 3 Klein and Qwen Image 2.1 take up to 3 to keep a
+  person's or object's look; Qwen Image Edit needs the image to edit; other models take
+  none. Pass image asset IDs. In a Qwen Image 2.1 prompt, name them "Picture 1", "Picture 2".
 - Write an image prompt as one paragraph describing subject, setting, composition,
   lighting and style. No camera motion, sound or dialogue.
 - A finished image can start a video with image_to_video or go into run_ingredients.
@@ -94,11 +95,15 @@ Images
 
 ComfyUI video models
 - Besides OSM's LTX models (list_video_models), the user may have ComfyUI video models:
-  MiniMax H3 and Wan. Call list_comfyui_video_models, then generate_comfyui_video, when
-  the user names one of them, or asks to keep a person's look from a photo with sound.
+  MiniMax H3, Wan and LTX 2.5 multi-subject reference. Call list_comfyui_video_models, then
+  generate_comfyui_video, when the user names one of them, or asks to keep a person's look
+  from a photo with sound.
 - MiniMax H3 keeps the look of 1 to 3 reference images and makes sound with the
   picture: describe what is heard in sound. Wan image-to-video needs a start frame;
-  Wan text-to-video takes text only. References and start frames are image asset IDs,
+  Wan text-to-video takes text only. LTX 2.5 multi-subject reference keeps 1 to 5
+  references (people, clothes, objects; the 5th is the background) with sound: in the
+  prompt, call them "Image 1", "Image 2" in the order passed and say who does what.
+  References and start frames are image asset IDs,
   such as a finished generate_image output.
 - Each model lists the free RAM it needs to start. When free_ram_gb is lower, say so
   when queueing. If a ComfyUI job fails, tell the user its failure reason.
@@ -238,6 +243,17 @@ _MODEL_ID = re.compile(r"[A-Za-z0-9._:-]{1,100}")
 # OSM: model ids an OpenAI-compatible server may use (LM Studio names them like "org/model-name").
 _SERVER_MODEL_ID = re.compile(r"[A-Za-z0-9._:/@+-]{1,200}")
 _SERVER_LIST_TIMEOUT_SECONDS = 10.0
+# OSM: LM Studio answers its context lookup at once; a server without it must not delay the turn.
+_SERVER_CONTEXT_TIMEOUT_SECONDS = 2.0
+# Bytes of history per token of context. 4 matches the local runtime: 16K tokens hold the tool schemas,
+# the output and its 32 KB of history.
+_BYTES_PER_TOKEN = 4
+# Below this a turn cannot hold one request with its results; the server reports the overflow itself.
+_MIN_SERVER_HISTORY_BYTES = 8000
+
+
+def _tool_schema_bytes() -> int:
+    return sum(len(json.dumps(tool.function_schema.json_schema)) + len(tool.description or "") for tool in tools.tools.values())
 
 
 def normalize_server_url(url: str) -> str:
@@ -607,6 +623,29 @@ class AssistantHandler:
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise HTTPError(502, f"Could not reach the assistant server at {base}. Check that it is running and accepts connections from this computer.", code="ASSISTANT_SERVER_UNAVAILABLE") from exc
         return AssistantServerModelsResponse(models=models)
+
+    def server_history_bytes(self) -> int:
+        """OSM: the history limit for the server model, from the context LM Studio loaded it with
+        (/api/v0/models). Servers that do not report one, or a model not loaded yet, keep the local limit."""
+        import httpx
+
+        with self._lock:
+            settings = self._state.app_settings.model_copy()
+        base = settings.assistant_server_url.rstrip("/")
+        origin = base[:-3] if base.endswith("/v1") else base
+        headers = {"Authorization": f"Bearer {settings.assistant_server_api_key}"} if settings.assistant_server_api_key else {}
+        try:
+            with httpx.Client(timeout=_SERVER_CONTEXT_TIMEOUT_SECONDS, trust_env=False) as client:
+                response = client.get(f"{origin}/api/v0/models", headers=headers)
+            response.raise_for_status()
+            context = next((item.get("loaded_context_length") for item in response.json()["data"]
+                            if item.get("id") == settings.assistant_server_model), None)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            context = None
+        if not isinstance(context, int) or isinstance(context, bool) or context <= 0:
+            return ASSISTANT_LIMITS.local_history_bytes
+        room = (context - ASSISTANT_LIMITS.output_tokens) * _BYTES_PER_TOKEN - _tool_schema_bytes()
+        return min(ASSISTANT_LIMITS.cloud_history_bytes, max(_MIN_SERVER_HISTORY_BYTES, room))
 
     def list_conversations(self) -> list[AssistantConversationSummary]:
         try:
@@ -1120,10 +1159,14 @@ class AssistantHandler:
                 self._set_progress(run_id, "Writing a reply", "".join(parts.values()))
 
         async def run_agent() -> AgentRunResult[str | DeferredToolRequests]:
+            # Local runtimes use 16K contexts; reserve space for schemas and output. OSM: a server's
+            # limit follows the context it loaded the model with.
+            history_bytes = (ASSISTANT_LIMITS.cloud_history_bytes if provider == "gemini"
+                             else await asyncio.to_thread(self.server_history_bytes) if provider == "server"
+                             else ASSISTANT_LIMITS.local_history_bytes)
+
             def prepare_history(messages: list[ModelMessage]) -> list[ModelMessage]:
-                # Local runtimes use 16K contexts; reserve space for schemas and output.
-                return trim_conversation_history(messages, max_bytes=ASSISTANT_LIMITS.cloud_history_bytes if provider == "gemini" else ASSISTANT_LIMITS.local_history_bytes,
-                                                 jobs=run.jobs, keep_prompt=run.request.text)
+                return trim_conversation_history(messages, max_bytes=history_bytes, jobs=run.jobs, keep_prompt=run.request.text)
 
             self._set_progress(run_id, "Waiting for the GPU and loading the model" if provider == "local" else "Thinking")
             with self._lock:

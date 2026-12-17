@@ -65,6 +65,19 @@ H3_AUDIO_VAE = "minimax_h3_audio_vae_fp32.safetensors"
 H3_ENCODER_DEVICE = "gpu:1"
 # Wan's text encoder also goes on the second card, so it never waits in RAM beside a 14B model.
 WAN_ENCODER_DEVICE = "gpu:1"
+# OSM: LTX 2.5 multi-subject reference (Licon MSR LoRA, ComfyUI-LTX2.5-MSR nodes).
+LTX_TEXT_ENCODER = "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+LTX_VIDEO_VAE = "ltx-2.5-video-vae-conv-bf16.safetensors"
+LTX_AUDIO_VAE = "ltx-2.5-audio-vae-bf16.safetensors"
+# Gemma goes on the second card, like the other text encoders, so it never waits beside the 22B model.
+LTX_ENCODER_DEVICE = "gpu:1"
+MSR_GUIDE_NODE = "ComfyUILTX25MSRMultiReferenceGuide"
+MSR_LORA_NODE = "ComfyUILTX25MSRICLoRALoader"
+# The distilled model's 8-step schedule from the MSR sample workflow (stage 1).
+LTX_DISTILLED_SIGMAS = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
+# References fill these MSR guide inputs in order.
+MSR_SLOTS = ("pic1", "pic2", "pic3", "pic4", "background")
+LTX_DEFAULT_NEGATIVE = "subtitles, watermark, text, worst quality, blurry, jittery, distorted, inconsistent appearance"
 WAN_DEFAULT_NEGATIVE = (
     "blurry, low quality, static, still frame, deformed, distorted, disfigured, extra fingers, "
     "bad hands, bad anatomy, watermark, text, subtitles"
@@ -92,6 +105,7 @@ class _FamilyInfo:
     references: ComfyVideoInputRule
     uses_negative: bool
     has_audio: bool
+    max_references: int = 3
 
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
@@ -101,6 +115,9 @@ FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
     "wan22-ti2v": _FamilyInfo("Wan 2.2 TI2V 5B", 1280, 704, 24, 5.0, 5.0, 20, 5.0, 4, "optional", "none", True, False),
     "wan21-i2v": _FamilyInfo("Wan 2.1 image-to-video 480p 14B", 832, 480, 16, 5.0, 7.5, 20, 5.0, 4, "required", "none", True, False),
     "wan21-t2v": _FamilyInfo("Wan 2.1 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 25, 6.0, 4, "none", "none", True, False),
+    # OSM: the distilled 22B model runs its fixed 8-step schedule at cfg 1, with sound.
+    "ltx25-msr": _FamilyInfo("LTX 2.5 multi-subject reference (picture and sound)", 832, 480, 24, 5.0, 10.0, 8, 1.0, 8,
+                             "none", "required", True, True, max_references=len(MSR_SLOTS)),
 }
 
 # Free RAM (GB) a job needs before it starts, measured on a 48 GB PC with OSM open (~30 GB free).
@@ -111,6 +128,7 @@ FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
 # Wan 2.2 Q6 pair ran out. Figures keep a 4 GB margin.
 _RAM_SAFETENSORS: Mapping[ComfyVideoFamily, float] = {
     "h3": 40.0, "wan22-i2v": 40.0, "wan22-t2v": 40.0, "wan22-ti2v": 24.0, "wan21-i2v": 36.0, "wan21-t2v": 36.0,
+    "ltx25-msr": 40.0,
 }
 # For a GGUF file at the quality in brackets; each bit above it costs about this much per model file.
 _RAM_GGUF: Mapping[ComfyVideoFamily, tuple[float, int, float]] = {
@@ -120,6 +138,8 @@ _RAM_GGUF: Mapping[ComfyVideoFamily, tuple[float, int, float]] = {
     "wan22-ti2v": (16.0, 4, 0.6),
     "wan21-i2v": (18.0, 4, 1.6),
     "wan21-t2v": (18.0, 4, 1.6),
+    # OSM: measured 2026-12-17 with OSM open: Q5_K_M lowest free RAM fell by 19.2 GB, Q6_K by 22.8 GB.
+    "ltx25-msr": (23.0, 5, 4.0),
 }
 _GGUF_BITS = re.compile(r"(?:^|[^a-z0-9])(?:i?q|f)(\d{1,2})(?:_|$|[^a-z0-9])", re.IGNORECASE)
 
@@ -136,6 +156,9 @@ def min_free_ram_gb(family: ComfyVideoFamily, source: ComfyVideoModelSource, nam
 def family_of(name: str) -> ComfyVideoFamily | None:
     """The video family a ComfyUI model file belongs to, from its name. None: not one OSM runs."""
     lower = name.lower().replace("\\", "/").rsplit("/", 1)[-1]
+    # OSM: the LTX 2.5 22B distilled model, for multi-subject reference (shown once ComfyUI can run it).
+    if re.search(r"ltx[-_ ]?2[._]?5", lower) and "22b" in lower and "distilled" in lower and "upscal" not in lower:
+        return "ltx25-msr"
     if _SPECIAL_PURPOSE.search(lower):
         return None
     if "h3" in lower and "ref2va" in lower:
@@ -191,6 +214,11 @@ def speed_loras(family: ComfyVideoFamily, loras: Sequence[str]) -> tuple[str, ..
     return None
 
 
+def msr_lora(loras: Sequence[str]) -> str | None:
+    """OSM: the Licon MSR LoRA for LTX 2.5, when ComfyUI has it."""
+    return next((name for name in loras if "msr" in name.lower() and "ltx" in name.lower()), None)
+
+
 def video_loras(names: Sequence[str]) -> list[str]:
     return sorted(
         (n for n in names if _VIDEO_LORA.search(n) and not _SPEED_LORA.search(n) and "animate" not in n.lower()),
@@ -203,13 +231,14 @@ def _label(name: str) -> str:
     return re.sub(r"\.(safetensors|gguf|ckpt|pt|pth)$", "", stem, flags=re.IGNORECASE)
 
 
-def catalog_models(lists: Mapping[ComfyVideoModelSource, Sequence[str]]) -> list[ComfyVideoModelEntry]:
+def catalog_models(lists: Mapping[ComfyVideoModelSource, Sequence[str]], *, msr_ready: bool = False) -> list[ComfyVideoModelEntry]:
+    """`msr_ready`: ComfyUI has the MSR LoRA and nodes, so LTX 2.5 multi-subject reference can run."""
     entries: list[ComfyVideoModelEntry] = []
     for source, names in lists.items():
         present = set(names)
         for name in names:
             family = family_of(name)
-            if family is None:
+            if family is None or (family == "ltx25-msr" and not msr_ready):
                 continue
             if family in ("wan22-i2v", "wan22-t2v") and low_noise_partner(name) not in present:
                 continue
@@ -246,6 +275,7 @@ def family_defaults(loras: Sequence[str]) -> list[ComfyVideoFamilyDefaults]:
             references=info.references,
             usesNegativePrompt=info.uses_negative,
             hasAudio=info.has_audio,
+            maxReferences=info.max_references,
         )
         for family, info in FAMILIES.items()
     ]
@@ -257,6 +287,8 @@ def frame_count(family: ComfyVideoFamily, seconds: float) -> int:
     seconds = min(max(seconds, 1.0), info.max_seconds)
     if family == "h3":
         return 5 + 17 * max(1, round((seconds * info.fps - 5) / 17))
+    if family == "ltx25-msr":
+        return 8 * max(1, round(seconds * info.fps / 8)) + 1
     return 4 * max(1, round(seconds * info.fps / 4)) + 1
 
 
@@ -353,6 +385,9 @@ def plan_video(
     cfg = params.cfg if params.cfg is not None else (1.0 if speed else info.cfg)
     frames = frame_count(family, params.durationSeconds)
     b = GraphBuilder()
+
+    if family == "ltx25-msr":
+        return _ltx_msr(b, params, references, seed, loras, frames)
 
     if family == "h3":
         width, height = _snap(params.width, 32), _snap(params.height, 32)
@@ -496,6 +531,49 @@ def plan_video(
         denoise=1.0,
     )
     _save(b, b.add("VAEDecode", samples=samples, vae=vae), info.fps)
+    return VideoPlan(b.graph, frames, info.fps)
+
+
+def _ltx_msr(
+    b: GraphBuilder, params: ComfyVideoParams, references: Sequence[str], seed: int, loras: Sequence[str], frames: int
+) -> VideoPlan:
+    """OSM: LTX 2.5 with the Licon MSR LoRA: each reference gets its own learned slot in the video latent.
+    One pass of the MSR sample workflow's first stage, with picture and sound."""
+    info = FAMILIES["ltx25-msr"]
+    lora = msr_lora(loras)
+    if lora is None:
+        raise CapabilityFailedError("LTX multi-subject reference needs the Licon MSR LoRA, which ComfyUI does not have.",
+                                    code=COMFYUI_UNAVAILABLE)
+    if not references:
+        raise CapabilityFailedError(f"{info.label} needs at least one reference image.", code=COMFYUI_FAILED)
+    if len(references) > info.max_references:
+        raise CapabilityFailedError(f"{info.label} takes at most {info.max_references} reference images.", code=COMFYUI_FAILED)
+    width, height = _snap(params.width, 32), _snap(params.height, 32)
+    base = _with_loras(b, _load_model(b, params.model, params.source), (), params)
+    msr = b.add(MSR_LORA_NODE, model=base, lora_name=lora, strength_model=1.0)
+    clip = b.add("CLIPLoader", clip_name=LTX_TEXT_ENCODER, type="ltxv", device=LTX_ENCODER_DEVICE)
+    video_vae = b.add("VAELoader", vae_name=LTX_VIDEO_VAE)
+    audio_vae = b.add("VAELoader", vae_name=LTX_AUDIO_VAE)
+    positive = b.add("CLIPTextEncode", clip=clip, text=params.prompt)
+    negative = b.add("CLIPTextEncode", clip=clip, text=params.negativePrompt.strip() or LTX_DEFAULT_NEGATIVE)
+    cond = b.add("LTXVConditioning", positive=positive, negative=negative, frame_rate=float(info.fps))
+    empty = b.add("EmptyLTXVLatentVideo", width=width, height=height, length=frames, batch_size=1)
+    pictures = {slot: b.add("LoadImage", image=name) for slot, name in zip(MSR_SLOTS, references)}
+    guide = b.add(MSR_GUIDE_NODE, positive=cond, negative=output(cond, 1), vae=video_vae, latent=empty,
+                  msr_parameters=output(msr, 1), strength=1.0, reference_frames="33", use_tiled_encode=False,
+                  tile_size=256, tile_overlap=64, **pictures)
+    audio = b.add("LTXVEmptyLatentAudio", frames_number=frames, frame_rate=info.fps, batch_size=1, audio_vae=audio_vae)
+    av = b.add("LTXVConcatAVLatent", video_latent=output(guide, 2), audio_latent=audio)
+    guider = b.add("CFGGuider", model=msr, positive=guide, negative=output(guide, 1), cfg=params.cfg if params.cfg is not None else info.cfg)
+    samples = b.add("SamplerCustomAdvanced", noise=b.add("RandomNoise", noise_seed=seed), guider=guider,
+                    sampler=b.add("KSamplerSelect", sampler_name="euler_ancestral"),
+                    sigmas=b.add("ManualSigmas", sigmas=LTX_DISTILLED_SIGMAS), latent_image=av)
+    parts = b.add("LTXVSeparateAVLatent", av_latent=samples)
+    cropped = b.add("LTXVCropGuides", positive=guide, negative=output(guide, 1), latent=parts)
+    video = b.add("VAEDecodeTiled", samples=output(cropped, 2), vae=video_vae, tile_size=512, overlap=64,
+                  temporal_size=64, temporal_overlap=16)
+    sound = b.add("LTXVAudioVAEDecode", samples=output(parts, 1), audio_vae=audio_vae)
+    _save(b, video, info.fps, sound)
     return VideoPlan(b.graph, frames, info.fps)
 
 

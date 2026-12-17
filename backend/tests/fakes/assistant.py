@@ -76,6 +76,8 @@ class FakeAssistantProvider:
         self.responses = deque()
         # The instructions of each model call, as the model received them.
         self.instructions = []
+        # The messages of each model call, as the model received them.
+        self.messages = []
         # (provider, model, base_url, api_key) of each model the agent opened.
         self.opened = []
 
@@ -85,6 +87,7 @@ class FakeAssistantProvider:
 
     def respond(self, messages, info):
         self.instructions.append(info.instructions or "")
+        self.messages.append(list(messages))
         if not self.responses:
             return ModelResponse(parts=[TextPart("No further action.")])
         response = self.responses.popleft()

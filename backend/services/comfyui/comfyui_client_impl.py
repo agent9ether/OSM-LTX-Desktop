@@ -187,6 +187,13 @@ class ComfyUIClientImpl:
         logger.info("ComfyUI freed its models: %s", response.text[:200])
         return True
 
+    def has_node(self, base_url: str, class_type: str) -> bool:
+        try:
+            response = httpx.get(f"{_base(base_url)}/object_info/{class_type}", timeout=_SHORT_TIMEOUT)
+            return response.status_code == 200 and class_type in response.json()
+        except (httpx.HTTPError, ComfyUIError, ValueError):
+            return False
+
     def has_free_models(self, base_url: str) -> bool:
         try:
             response = httpx.get(f"{_base(base_url)}/osm/free_models", timeout=_SHORT_TIMEOUT)

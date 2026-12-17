@@ -1,4 +1,7 @@
-from pydantic_ai.messages import BinaryContent, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    BinaryContent, ModelMessagesTypeAdapter, ModelRequest, ModelResponse, RetryPromptPart, TextPart, ThinkingPart,
+    ToolCallPart, ToolReturnPart, UserPromptPart,
+)
 
 from handlers.assistant_history import trim_conversation_history
 from handlers.assistant_tools import WAIT_REMINDER
@@ -98,3 +101,72 @@ def test_compaction_does_not_strip_the_wait_reminder_from_the_current_requests_q
 
 def test_compaction_strips_stale_wait_reminders_from_earlier_requests():
     assert "next" not in _compacted_queued_results()["earlier"]
+
+
+
+def _run_cut_off_by_the_limit():
+    """A run that stopped with its last tool calls unanswered; the next prompt was stored with their results."""
+    return [
+        ModelRequest(parts=[UserPromptPart("Make explicit images of Jazmine " + "x" * 5000)]),
+        ModelResponse(parts=[ToolCallPart("generate_image", {"prompt": "x" * 5000}, tool_call_id="queued")]),
+        ModelRequest(parts=[ToolReturnPart("generate_image", {"id": "jazmine-1", "status": "queued"}, tool_call_id="queued")]),
+        ModelResponse(parts=[ToolCallPart("generate_image", {"prompt": "y" * 5000}, tool_call_id="refused"),
+                             ToolCallPart("generate_image", {"prompt": "z" * 5000}, tool_call_id="last")]),
+        ModelRequest(parts=[
+            RetryPromptPart("This job number already has different inputs.", tool_name="generate_image", tool_call_id="refused"),
+            ToolReturnPart("generate_image", {"id": "jazmine-2", "status": "queued"}, tool_call_id="last"),
+            UserPromptPart("Make her complexion darker"),
+        ]),
+    ]
+
+
+def test_a_prompt_stored_with_the_previous_runs_last_results_still_starts_a_new_turn():
+    """Bug: the prompt shares a message with the last tool results, so no turn is found to drop and
+    every follow-up fails with "too large"."""
+    result = trim_conversation_history(_run_cut_off_by_the_limit(), max_bytes=4000, keep_prompt="Make her complexion darker")
+    payload = ModelMessagesTypeAdapter.dump_json(result).decode()
+
+    assert "Make her complexion darker" in payload
+    assert "x" * 5000 not in payload
+    assert len(payload.encode()) <= 4000
+
+
+def test_dropping_that_turn_drops_the_results_of_its_calls():
+    """Bug: the dropped turn's tool results stay without their calls, and the server rejects the request."""
+    result = trim_conversation_history(_run_cut_off_by_the_limit(), max_bytes=4000, keep_prompt="Make her complexion darker")
+    calls = {part.tool_call_id for message in result if isinstance(message, ModelResponse)
+             for part in message.parts if isinstance(part, ToolCallPart)}
+    answers = [part.tool_call_id for message in result if isinstance(message, ModelRequest)
+               for part in message.parts if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+
+    assert all(answer in calls for answer in answers)
+    assert "jazmine-2" in ModelMessagesTypeAdapter.dump_json(result).decode()
+
+
+def test_condensing_removes_the_models_thinking_from_earlier_steps():
+    """Bug: thinking text is never shortened and fills the limit (about 4 KB per run on LM Studio)."""
+    history = [
+        ModelRequest(parts=[UserPromptPart("Find my clip")]),
+        ModelResponse(parts=[ThinkingPart("t" * 3000), ToolCallPart("list_assets", {}, tool_call_id="call")]),
+        ModelRequest(parts=[ToolReturnPart("list_assets", {"id": "clip", "metadata": "x" * 3000}, tool_call_id="call")]),
+    ]
+    result = trim_conversation_history(history, max_bytes=2000)
+    payload = ModelMessagesTypeAdapter.dump_json(result).decode()
+
+    assert "t" * 3000 not in payload
+    assert "clip" in payload
+    assert result[1].parts[-1].tool_call_id == "call"
+
+
+def test_a_step_with_only_thinking_is_not_left_empty():
+    """Bug: removing thinking leaves a reply with no parts, which the model API rejects."""
+    history = [
+        ModelRequest(parts=[UserPromptPart("Hello")]),
+        ModelResponse(parts=[ThinkingPart("t" * 3000)]),
+        ModelRequest(parts=[UserPromptPart("Find my clip")]),
+        ModelResponse(parts=[ToolCallPart("list_assets", {}, tool_call_id="call")]),
+        ModelRequest(parts=[ToolReturnPart("list_assets", {"id": "clip", "metadata": "x" * 3000}, tool_call_id="call")]),
+    ]
+    result = trim_conversation_history(history, max_bytes=8000)
+
+    assert all(message.parts for message in result)

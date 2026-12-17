@@ -286,3 +286,22 @@ def test_the_instructions_name_both_image_tools(client, setup_agent):
     run(client, provider)
     assert "list_image_models" in provider.instructions[-1]
     assert "generate_image" in provider.instructions[-1]
+
+
+
+# OSM 9
+def test_flux3_klein_and_qwen_image_21_are_listed_and_take_references(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the assistant does not offer them, or refuses references on Qwen Image 2.1 as on SDXL."""
+    provider, _ = setup_agent
+    flux3, qwen21 = "flux3_image_klein_sd_int8_convrot.safetensors", "qwen-image-2.1-step90000-Q8_0.gguf"
+    comfy.folders = {**comfy.folders, "diffusion_models": (*comfy.folders["diffusion_models"], flux3),
+                     "unet_gguf": (*comfy.folders["unet_gguf"], qwen21)}
+    models = by_model(catalog(client, provider, test_state))
+    assert (models[flux3]["family"], models[flux3]["reference_images"]) == ("flux3-klein", "optional")
+    assert (models[qwen21]["family"], models[qwen21]["reference_images"]) == ("qwen-image-21", "optional")
+
+    face = ingest(client, _png(tmp_path / "face.png"))["id"]
+    _, response = run(client, provider, image_call({"model": qwen21}, reference_asset_ids=[face]))
+    spec = last_generation(response, client)["spec"]
+    assert spec["params"]["family"] == "qwen-image-21"
+    assert spec["inputs"]["references"] == [{"assetId": face}]

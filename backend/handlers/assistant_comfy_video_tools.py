@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
 
 from api_types import (
-    COMFY_VIDEO_MAX_LORAS, COMFY_VIDEO_MAX_REFERENCES, ComfyVideoFamilyDefaults, ComfyVideoInputs, ComfyVideoModelEntry,
+    COMFY_VIDEO_MAX_LORAS, ComfyVideoFamilyDefaults, ComfyVideoInputs, ComfyVideoModelEntry,
     ComfyVideoParams, CreateComfyVideoRequest, ImageLoraChoice, InputAssetRef,
 )
 from handlers.assistant_image_tools import check_image_asset, check_loras, validated
@@ -139,8 +139,8 @@ def generate_comfyui_video(
         raise ModelRetry(f"{label} needs at least one reference image of who or what to show. Ask the user for one.")
     if family.references == "none" and refs:
         raise ModelRetry(f"{label} takes no reference images. Use MiniMax H3 to keep a person's look, or leave them out.")
-    if len(refs) > COMFY_VIDEO_MAX_REFERENCES:
-        raise ModelRetry(f"At most {COMFY_VIDEO_MAX_REFERENCES} reference images. Ask the user which to use.")
+    if len(refs) > family.maxReferences:
+        raise ModelRetry(f"At most {family.maxReferences} reference images for {label}. Ask the user which to use.")
     for asset_id in ([start_frame_asset_id] if start_frame_asset_id else []) + refs:
         check_image_asset(deps, asset_id)
     check_loras(params.loras, listing.loras, COMFY_VIDEO_MAX_LORAS)
