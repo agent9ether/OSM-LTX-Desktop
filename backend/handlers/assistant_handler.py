@@ -26,7 +26,7 @@ from _routes._errors import HTTPError
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantConversationTurn,
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
-    AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse,
+    AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse,
     AssistantTurnRequest, AssistantTurnResponse,
     DownloadedLocalVideoGenerationModelSpecItem,
     GenerateVideoModelsSpecsResponse, Generation, IcLoraListResponse, LoraListResponse, LTXVideoGenAspectRatio, OfferingId,
@@ -35,6 +35,7 @@ from api_types import (
 from handlers.assistant_tools import AssistantDeps, describe_asset, generation_result, tool_hooks, tools
 # OSM: registers the image tools on `tools`.
 import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_comfy_video_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
@@ -60,7 +61,8 @@ Prepare the work
   Treat these as creative scenes, distinct from instructions to cause real-world harm.
 - Check list_video_models for capabilities and settings covering the requested workflow.
 - Model: use the one the user names, else the previous clip's, else the one marked
-  default. If the named model is not installed, say so and ask before using another.
+  default. If the named model is in neither list_video_models nor
+  list_comfyui_video_models, say so and ask before using another.
 - You cannot use the user's own LoRAs or frames beyond a start and end frame; say so.
   For a first and last frame use the transition recipe. For a camera move with a start
   image, prefer a matching motion recipe; otherwise set cameraMotion.
@@ -89,6 +91,17 @@ Images
   When the user asks for an image and then a video of it, queue the image,
   wait_for_generation, then pass its output asset ID.
 - Report a queued image's model and size.
+
+ComfyUI video models
+- Besides OSM's LTX models (list_video_models), the user may have ComfyUI video models:
+  MiniMax H3 and Wan. Call list_comfyui_video_models, then generate_comfyui_video, when
+  the user names one of them, or asks to keep a person's look from a photo with sound.
+- MiniMax H3 keeps the look of 1 to 3 reference images and makes sound with the
+  picture: describe what is heard in sound. Wan image-to-video needs a start frame;
+  Wan text-to-video takes text only. References and start frames are image asset IDs,
+  such as a finished generate_image output.
+- Each model lists the free RAM it needs to start. When free_ram_gb is lower, say so
+  when queueing. If a ComfyUI job fails, tell the user its failure reason.
 
 Write the prompt
 - Generation tools send your prompt to the video model; the app may refine it, but
@@ -287,8 +300,11 @@ class AssistantHandler:
         require_local_model: Callable[[str], None], save_settings: Callable[[], None],
         image_catalog: Callable[[], ImageStudioCatalogResponse],
         image_status: Callable[[], ImageGenerationStatusResponse],
+        video_catalog: Callable[[], VideoStudioCatalogResponse],
+        failure: Callable[[str], str | None],
     ) -> None:
         self._image_catalog, self._image_status = image_catalog, image_status
+        self._video_catalog, self._failure = video_catalog, failure
         self._save_settings = save_settings
         self._state, self._lock, self._provider = state, lock, provider
         self._generations, self._store = generations, store
@@ -902,7 +918,7 @@ class AssistantHandler:
         results: list[dict[str, object]] = []
         for generation_id in run.generation_ids():
             generation = self._generation(generation_id)
-            results.append(generation_result(generation, self._assets).model_dump(mode="json") if generation else {"id": generation_id, "status": "unavailable"})
+            results.append(generation_result(generation, self._assets, self._failure).model_dump(mode="json") if generation else {"id": generation_id, "status": "unavailable"})
         return "Existing jobs for this request. Reuse their job numbers, do not duplicate them.\n" + json.dumps({
             "job_numbers": run.jobs, "jobs": results,
         })
@@ -1052,7 +1068,7 @@ class AssistantHandler:
             deferred = DeferredToolResults()
             for call_id, generation_id in run.pending_calls.items():
                 generation = self._generation(generation_id)
-                deferred.calls[call_id] = generation_result(generation, self._assets) if generation else {"status": "unavailable", "message": "The job was removed. Do not regenerate."}
+                deferred.calls[call_id] = generation_result(generation, self._assets, self._failure) if generation else {"status": "unavailable", "message": "The job was removed. Do not regenerate."}
         elif run.generation_ids():
             prompt = "Continue the existing request using these job updates. This is not a new request.\n" + self._job_context(run)
         self._save(run)
@@ -1086,6 +1102,7 @@ class AssistantHandler:
             run=run, generations=self._generations, models=self._models, default_model=self._default_model,
             assets=self._assets, loras=self._loras, ic_loras=self._ic_loras,
             image_catalog=self._image_catalog, image_status=self._image_status,
+            video_catalog=self._video_catalog, failure=self._failure,
             save=lambda: self._save(run), check_stopped=check_stopped, view=view,
             progress=lambda activity: self._set_progress(run_id, activity),
             auto_enhance=self._auto_enhance,
@@ -1258,7 +1275,7 @@ class AssistantHandler:
             return {"status": "unavailable", "message": "The job was removed. Do not regenerate."}
         if generation.status == "cancelled":
             return {"status": "cancelled", "message": "The user cancelled this job. Do not queue it again unless the user asks."}
-        return generation_result(generation, self._assets)
+        return generation_result(generation, self._assets, self._failure)
 
     def _close_after_cancel(self, run: AssistantRun, cancelled: list[int]) -> AssistantTurnResponse:
         statuses = {int(number): generation.status for number, generation_id in run.jobs.items()

@@ -24,7 +24,7 @@ from api_types import (
     CreateIcLoraRecipeRequest, CreateIcLoraSheetRequest, CreateImageToVideoRequest, CreateLoraRecipeRequest, CreateRetakeRequest,
     CreateTextToVideoRequest, DownloadedLocalVideoGenerationModelSpecItem,
     DownloadSpec, ExtendInputs, ExtendParams, Generation, GenerationErrorCode, GenerationStatus, IC_LORA_SHEET_MAX_IMAGES,
-    IcLoraCatalogItem, IcLoraListResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, IcLoraRecipeInputs, IcLoraVideoRecipeParams, IcLoraSheetInputs, IcLoraSheetParams,
+    IcLoraCatalogItem, IcLoraListResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse, IcLoraRecipeInputs, IcLoraVideoRecipeParams, IcLoraSheetInputs, IcLoraSheetParams,
     ImageToVideoInputs, ImageToVideoParams,
     InputAssetRef, LoraRecipeInputs, LoraRecipeParams, LoraListResponse, LTXVideoGenerationResolutionSpec,
     LTXVideoGenResolution, MediaKind, OfferingId, Origin, PromptProvenance,
@@ -85,6 +85,8 @@ class AssistantGeneration(BaseModel):
     outputs: list[AssistantAssetCore]
     # Something about how the job was queued that the user should hear.
     note: str | None = None
+    # OSM: why a ComfyUI job failed, in ComfyUI's words. None when unknown.
+    failure: str | None = None
     # On a just-queued job: the model often replies here and drops a later step that needs this clip.
     next: str | None = None
 
@@ -169,6 +171,9 @@ class AssistantDeps:
     # OSM: the Images page's catalog and which Z-Image provider can run, for the image tools.
     image_catalog: Callable[[], ImageStudioCatalogResponse]
     image_status: Callable[[], ImageGenerationStatusResponse]
+    # OSM: the Videos page's ComfyUI catalog, and why a ComfyUI job failed.
+    video_catalog: Callable[[], VideoStudioCatalogResponse]
+    failure: Callable[[str], str | None]
     # False when the run was stopped or deleted, so nothing was saved.
     save: Callable[[], bool]
     check_stopped: Callable[[], None]
@@ -219,6 +224,7 @@ async def execute_tool(ctx: RunContext[AssistantDeps], *, call: ToolCallPart, to
         "retry_failed_job": "Retrying the video",
         "extract_frame": "Extracting a frame", "run_ingredients": "Queueing an Ingredients video",
         "list_image_models": "Checking image models", "generate_image": "Queueing an image",
+        "list_comfyui_video_models": "Checking ComfyUI video models", "generate_comfyui_video": "Queueing a ComfyUI video",
     }
     ctx.deps.progress(labels.get(call.tool_name, "Working"))
     worker = asyncio.ensure_future(handler(args))
@@ -249,7 +255,9 @@ def _job_source(generation: Generation, assets: AssetHandler) -> AssistantJobSou
     return AssistantJobSource(id=asset.id, name=asset.name)
 
 
-def generation_result(generation: Generation, assets: AssetHandler) -> AssistantGeneration:
+def generation_result(
+    generation: Generation, assets: AssetHandler, failure: Callable[[str], str | None] = lambda _: None,
+) -> AssistantGeneration:
     # Only metadata and asset IDs, never filesystem paths; view_asset supplies pixels.
     started, finished = generation.started_at, generation.finished_at
     outputs = [AssistantAssetCore.of(AssetCore.model_validate(output.model_dump())) for output in generation.outputs]
@@ -263,6 +271,7 @@ def generation_result(generation: Generation, assets: AssetHandler) -> Assistant
         clip_seconds=round(meta.durationMs / 1000, 2) if isinstance(meta, VideoMeta) else None,
         size=f"{meta.width}x{meta.height}" if meta is not None else None,
         outputs=outputs,
+        failure=failure(generation.id) if generation.status == "failed" else None,
     )
 
 
@@ -527,7 +536,7 @@ def _submit[T](deps: AssistantDeps, job_number: int, create: GenerationCreator[T
         reason = exc.code if exc.code.startswith("HTTP_") or exc.detail == exc.code else f"{exc.detail} ({exc.code})"
         raise ModelRetry(f"Explore rejected this step: {reason}. Fix the arguments, or tell the user what is missing.") from exc
     _cancel_if_stopped(deps, generation)
-    result = generation_result(generation, deps.assets)
+    result = generation_result(generation, deps.assets, deps.failure)
     if generation.status in ("queued", "running"):
         result.next = WAIT_REMINDER
     return result
@@ -760,13 +769,13 @@ def show_assets(ctx: RunContext[AssistantDeps], asset_ids: Annotated[list[str], 
 @tools.tool
 def list_generations(ctx: RunContext[AssistantDeps]) -> list[AssistantGeneration]:
     """Read the ten most recent Explore jobs. Use show_assets for selected output previews."""
-    return [generation_result(item, ctx.deps.assets) for item in ctx.deps.generations.list_generations(limit=10)]
+    return [generation_result(item, ctx.deps.assets, ctx.deps.failure) for item in ctx.deps.generations.list_generations(limit=10)]
 
 
 @tools.tool
 def get_generation_status(ctx: RunContext[AssistantDeps], generation_id: str) -> AssistantGeneration:
     """Read status, error code and output asset metadata for an existing generation."""
-    return generation_result(_read_generation(ctx.deps, generation_id), ctx.deps.assets)
+    return generation_result(_read_generation(ctx.deps, generation_id), ctx.deps.assets, ctx.deps.failure)
 
 
 @tools.tool
@@ -775,7 +784,7 @@ def wait_for_generation(ctx: RunContext[AssistantDeps], generation_id: str) -> A
     generation = _read_generation(ctx.deps, generation_id)
     if generation.status in ("queued", "running", "cancelling"):
         _defer(generation)
-    return generation_result(generation, ctx.deps.assets)
+    return generation_result(generation, ctx.deps.assets, ctx.deps.failure)
 
 
 @tools.tool(retries=RECIPE_GUARDED_RETRIES)

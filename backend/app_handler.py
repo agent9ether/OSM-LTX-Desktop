@@ -730,6 +730,7 @@ class AppHandler:
             require_local_model=self.assistant_models.require_installed,
             save_settings=self.settings.save_settings,
             image_catalog=self.image_studio.catalog, image_status=self.image_generation.get_status,
+            video_catalog=self.video_studio.catalog, failure=lambda generation_id: self.video_studio.failure(generation_id).message,
         )
         self.dashboard = DashboardHandler(store, self._lora_catalog_provider)
 
