@@ -27,8 +27,11 @@ export function limitRows(limits: AssistantLimits): LimitRow[] {
 }
 
 /** The request for the typed values: blank means the default. Out-of-range values are clamped. */
-export function limitsRequest(typed: Partial<Record<LimitKey, string>>, autoCompact: boolean): AssistantLimitsRequest {
-  const request: AssistantLimitsRequest = { auto_compact: autoCompact }
+export function limitsRequest(
+  typed: Partial<Record<LimitKey, string>>,
+  switches: { autoCompact: boolean; steer: boolean },
+): AssistantLimitsRequest {
+  const request: AssistantLimitsRequest = { auto_compact: switches.autoCompact, steer: switches.steer }
   for (const field of LIMIT_FIELDS) {
     const text = typed[field.key]?.trim() ?? ''
     if (text === '') continue

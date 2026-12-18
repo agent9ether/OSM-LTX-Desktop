@@ -269,6 +269,7 @@ async def execute_tool(ctx: RunContext[AssistantDeps], *, call: ToolCallPart, to
         "add_scene": "Adding a scene", "update_scene": "Updating a scene", "set_scene_version": "Choosing a version",
         "generate_scene": "Queueing a scene", "storyboard_to_timeline": "Building the timeline",
         "delete_scene": "Deleting a scene", "undo_storyboard_change": "Undoing a storyboard change",
+        "add_episode": "Adding an episode",
         "place_clip": "Placing a clip", "delete_clips": "Deleting clips", "undo_timeline_edit": "Undoing a timeline edit",
     }
     ctx.deps.progress(labels.get(call.tool_name, "Working"))

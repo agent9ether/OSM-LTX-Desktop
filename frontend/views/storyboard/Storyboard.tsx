@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Film, ImagePlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
+import { addEpisode, addSceneToEpisode, deleteEpisode, episodeScenes, moveEpisode, renameEpisode, sceneNumber, setSceneEpisode, type EpisodeFilter } from './episodes-model'
 
 import { Badge, type BadgeAppearance } from '@/ds/Badge/Badge'
 import { Button } from '@/ds/Button/Button'
@@ -34,7 +35,6 @@ import {
 } from '../ingredients/ingredients-model'
 import {
   StoryboardError,
-  addScene,
   buildStoryboardTimeline,
   createScene,
   currentVersion,
@@ -99,10 +99,6 @@ function formatTime(seconds: number): string {
   return `${Math.floor(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}`
 }
 
-function sceneNumber(index: number): string {
-  return (index + 1).toString().padStart(2, '0')
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -164,8 +160,15 @@ export function Storyboard({ project }: { project: Project }) {
   const [busy, setBusy] = useState(false)
   const [playlist, setPlaylist] = useState<string[] | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  // OSM: which episode's scenes are shown; numbers, play, generate, import and the cut follow it.
+  const [episodeFilter, setEpisodeFilter] = useState<EpisodeFilter>('all')
+  const episode = project.episodes.find((candidate) => candidate.id === episodeFilter) ?? null
+  const filter: EpisodeFilter = episode || episodeFilter === 'none' ? episodeFilter : 'all'
+  // The episode new scenes go into: the one shown, or (showing all) the selected scene's.
+  const targetEpisodeId = (selectedScene: Scene | undefined) =>
+    episode ? episode.id : filter === 'none' ? null : selectedScene?.episodeId ?? null
 
-  const scenes = project.scenes
+  const scenes = useMemo(() => episodeScenes(project, filter).map(({ scene }) => scene), [project, filter])
   const selectedIndex = Math.max(0, scenes.findIndex((scene) => scene.id === selectedId))
   const selected: Scene | undefined = scenes[selectedIndex]
   const totalSeconds = scenes.reduce((sum, scene) => sum + scene.duration, 0)
@@ -206,7 +209,8 @@ export function Storyboard({ project }: { project: Project }) {
 
   const addNewScene = () => {
     const scene = createScene({ title: `Scene ${sceneNumber(scenes.length)}`, act: selected?.act ?? '' })
-    edit((latest) => addScene(latest, scene, selected?.id ?? null))
+    const episodeId = targetEpisodeId(selected)
+    edit((latest) => addSceneToEpisode(latest, scene, episodeId, selected && selected.episodeId === episodeId ? selected.id : null))
     setSelectedId(scene.id)
   }
 
@@ -240,7 +244,7 @@ export function Storyboard({ project }: { project: Project }) {
   const openInTimeline = () => {
     try {
       const latest = readProject(project.id) ?? project
-      const built = buildStoryboardTimeline(latest)
+      const built = buildStoryboardTimeline(latest, episode?.id ?? null)
       setProject(project.id, built.project)
       setCurrentTab('video-editor')
       if (built.skipped.length) setMessage(`Skipped scenes without a version: ${built.skipped.join(', ')}.`)
@@ -300,7 +304,25 @@ export function Storyboard({ project }: { project: Project }) {
 
   const missing = scenes.filter((scene) => !scene.assetId && !scene.pendingGenerationId && scene.prompt.trim())
 
-  if (scenes.length === 0) {
+  // Moves within the scenes shown: next to the neighbour shown, wherever it is in the whole storyboard.
+  const moveNextTo = (sceneId: string, neighbour: Scene | undefined) => {
+    if (!neighbour) return
+    edit((latest) => moveScene(latest, sceneId, latest.scenes.findIndex((candidate) => candidate.id === neighbour.id)))
+  }
+
+  const newEpisode = () => {
+    let created: string | null = null
+    edit((latest) => {
+      const added = addEpisode(latest)
+      created = added.episodeId
+      return added.project
+    })
+    if (created) setEpisodeFilter(created)
+  }
+  const unassigned = project.scenes.filter((scene) => scene.episodeId === null).length
+  const episodeIndex = episode ? project.episodes.indexOf(episode) : -1
+
+  if (project.scenes.length === 0 && project.episodes.length === 0) {
     return (
       <div className={styles.empty}>
         <Film className={styles.emptyIcon} />
@@ -361,7 +383,7 @@ export function Storyboard({ project }: { project: Project }) {
           <div className={styles.sceneSummary}>
             <div className={styles.playButtons}>
               <Button appearance="neutral" hierarchy="secondary" size="md" label="Play Scene" leftIcon={<Play size={14} />} onClick={playScene} disabled={!selectedTake} />
-              <Button appearance="neutral" hierarchy="primary" size="md" label="Play Project" leftIcon={<Play size={14} />} onClick={playProject} />
+              <Button appearance="neutral" hierarchy="primary" size="md" label={episode ? 'Play Episode' : 'Play Project'} leftIcon={<Play size={14} />} onClick={playProject} />
             </div>
             {selected ? (
               <>
@@ -374,6 +396,34 @@ export function Storyboard({ project }: { project: Project }) {
         </section>
 
         <section className={styles.sceneArea}>
+          <div className={styles.episodes} role="tablist" aria-label="Episodes">
+            <button type="button" role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? styles.episodeOn : styles.episodeTab}
+              onClick={() => setEpisodeFilter('all')}>All episodes</button>
+            {project.episodes.map((item) => (
+              <button type="button" role="tab" key={item.id} aria-selected={filter === item.id}
+                className={filter === item.id ? styles.episodeOn : styles.episodeTab} onClick={() => setEpisodeFilter(item.id)}>{item.title}</button>
+            ))}
+            {project.episodes.length > 0 && unassigned > 0 ? (
+              <button type="button" role="tab" aria-selected={filter === 'none'} className={filter === 'none' ? styles.episodeOn : styles.episodeTab}
+                onClick={() => setEpisodeFilter('none')}>No episode ({unassigned})</button>
+            ) : null}
+            <Button appearance="neutral" hierarchy="plain" size="sm" label="Episode" leftIcon={<Plus size={14} />} onClick={newEpisode} />
+            {episode ? (
+              <span className={styles.episodeTools}>
+                <SceneField label="Episode title" value={episode.title} onSave={(title) => edit((latest) => renameEpisode(latest, episode.id, title))} />
+                <button type="button" className={styles.iconButton} aria-label="Move episode earlier" disabled={episodeIndex <= 0}
+                  onClick={() => edit((latest) => moveEpisode(latest, episode.id, episodeIndex - 1))}><ChevronLeft size={16} /></button>
+                <button type="button" className={styles.iconButton} aria-label="Move episode later" disabled={episodeIndex >= project.episodes.length - 1}
+                  onClick={() => edit((latest) => moveEpisode(latest, episode.id, episodeIndex + 1))}><ChevronRight size={16} /></button>
+                <button type="button" className={styles.iconButton} aria-label="Delete episode" onClick={() => {
+                  if (window.confirm(`Delete episode "${episode.title}"? Its scenes stay on the storyboard, in no episode.`)) {
+                    edit((latest) => deleteEpisode(latest, episode.id))
+                    setEpisodeFilter('all')
+                  }
+                }}><Trash2 size={16} /></button>
+              </span>
+            ) : null}
+          </div>
           <div className={styles.toolbar}>
             <span className={styles.count}>{scenes.length} Scenes · {formatTime(totalSeconds)}</span>
             <span className={styles.spacer} />
@@ -398,10 +448,11 @@ export function Storyboard({ project }: { project: Project }) {
               <Button appearance="neutral" hierarchy="secondary" size="sm" label={`Generate ${missing.length} missing`} leftIcon={<Sparkles size={14} />} disabled={busy} onClick={() => void generate(missing.map((scene) => scene.id))} />
             ) : null}
             <Button appearance="neutral" hierarchy="secondary" size="sm" label="Import videos" leftIcon={<Upload size={14} />} disabled={busy}
-              onClick={() => void upload('video', true, (paths, deps) => importScenes(paths, deps))} />
+              onClick={() => void upload('video', true, (paths, deps) => importScenes(paths, deps, targetEpisodeId(selected)))} />
             <Button appearance="neutral" hierarchy="secondary" size="sm" label="Add scene" leftIcon={<Plus size={14} />} onClick={addNewScene} />
           </div>
           {message ? <p className={styles.message}>{message}</p> : null}
+          {scenes.length === 0 ? <p className={styles.muted}>No scenes in {episode ? episode.title : 'this view'} yet. Add a scene or import videos.</p> : null}
 
           <div className={layout === 'grid' ? styles.grid : styles.list}>
             {visible.map((scene) => {
@@ -441,8 +492,13 @@ export function Storyboard({ project }: { project: Project }) {
                     {menuSceneId === scene.id ? (
                       <div className={styles.menu} onClick={(event) => event.stopPropagation()}>
                         <button type="button" onClick={() => { edit((latest) => duplicateScene(latest, scene.id)); setMenuSceneId(null) }}><Copy size={14} /> Duplicate</button>
-                        <button type="button" disabled={index === 0} onClick={() => { edit((latest) => moveScene(latest, scene.id, index - 1)); setMenuSceneId(null) }}><ChevronLeft size={14} /> Move earlier</button>
-                        <button type="button" disabled={index === scenes.length - 1} onClick={() => { edit((latest) => moveScene(latest, scene.id, index + 1)); setMenuSceneId(null) }}><ChevronRight size={14} /> Move later</button>
+                        <button type="button" disabled={index === 0} onClick={() => { moveNextTo(scene.id, scenes[index - 1]); setMenuSceneId(null) }}><ChevronLeft size={14} /> Move earlier</button>
+                        <button type="button" disabled={index === scenes.length - 1} onClick={() => { moveNextTo(scene.id, scenes[index + 1]); setMenuSceneId(null) }}><ChevronRight size={14} /> Move later</button>
+                        {[...project.episodes.filter((item) => item.id !== scene.episodeId), ...(scene.episodeId ? [null] : [])].map((target) => (
+                          <button type="button" key={target?.id ?? 'none'} onClick={() => { edit((latest) => setSceneEpisode(latest, scene.id, target?.id ?? null)); setMenuSceneId(null) }}>
+                            <Film size={14} /> Move to {target ? target.title : 'no episode'}
+                          </button>
+                        ))}
                         <button type="button" className={styles.danger} onClick={() => {
                           setMenuSceneId(null)
                           if (window.confirm(`Delete scene "${scene.title}"? Its generated videos stay in the project's assets.`)) edit((latest) => deleteScene(latest, scene.id))
@@ -460,7 +516,7 @@ export function Storyboard({ project }: { project: Project }) {
         </section>
 
         <section className={styles.strip} aria-label="Project timeline">
-          <div className={styles.stripHeader}>Project Timeline · {formatTime(totalSeconds)} ({scenes.length} scenes)</div>
+          <div className={styles.stripHeader}>{episode ? episode.title : 'Project Timeline'} · {formatTime(totalSeconds)} ({scenes.length} scenes)</div>
           <div className={styles.stripActs}>
             {acts.map((group, groupIndex) => (
               <div key={`${group.act}-${groupIndex}`} className={styles.act} style={{ flexGrow: group.scenes.reduce((sum, item) => sum + item.scene.duration, 0) }}>
@@ -506,6 +562,16 @@ export function Storyboard({ project }: { project: Project }) {
             </label>
           </div>
           <SceneField label="Act" value={selected.act} placeholder="e.g. Act I — Setup" onSave={(act) => editScene(selected.id, { act })} />
+          {project.episodes.length > 0 ? (
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Episode</span>
+              <select className={styles.select} value={selected.episodeId ?? ''} aria-label="Episode of this scene"
+                onChange={(event) => edit((latest) => setSceneEpisode(latest, selected.id, event.target.value || null))}>
+                <option value="">No episode</option>
+                {project.episodes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            </label>
+          ) : null}
           <SceneField label="Prompt" multiline value={selected.prompt} placeholder="What the camera sees: subject, action, setting, lighting, camera." onSave={(prompt) => editScene(selected.id, { prompt })} />
           <SceneField label="Dialog" multiline value={selected.dialog} placeholder={'Eva: "It\'s even more alone than I imagined."'} onSave={(dialog) => editScene(selected.id, { dialog })} />
           <SceneField label="Shot notes" multiline value={selected.shotNotes} placeholder="Shot, mood, lighting, camera, VFX. Notes only; not sent to the model." onSave={(shotNotes) => editScene(selected.id, { shotNotes })} />

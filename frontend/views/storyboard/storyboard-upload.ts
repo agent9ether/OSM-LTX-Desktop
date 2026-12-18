@@ -7,7 +7,8 @@
  */
 import type { AssetTake, IngredientImage, Project } from '../../types/project-model'
 import { addIngredient, createIngredient, setStartFrame } from '../ingredients/ingredients-model'
-import { StoryboardError, addScene, addVideoVersion, createScene } from './storyboard-model'
+import { StoryboardError, addVideoVersion, createScene } from './storyboard-model'
+import { addSceneToEpisode } from './episodes-model'
 
 export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v'] as const
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'bmp'] as const
@@ -77,14 +78,15 @@ export async function uploadStartImage(sceneId: string, path: string, deps: Uplo
   return (project) => setStartFrame(addIngredient(project, ingredient), sceneId, ingredient.id)
 }
 
-/** Each video becomes a new scene at the end, in the order given, with the video as version 1. */
-export async function importScenes(paths: readonly string[], deps: UploadDeps): Promise<ProjectChange> {
+/** Each video becomes a new scene, in the order given, with the video as version 1: at the end, or after
+ * the last scene of ``episodeId`` when given. */
+export async function importScenes(paths: readonly string[], deps: UploadDeps, episodeId: string | null = null): Promise<ProjectChange> {
   for (const path of paths) requireKind(path, 'video')
   const takes: { path: string; take: AssetTake; duration: number }[] = []
   for (const path of paths) takes.push({ path, ...(await videoTake(path, deps)) })
   return (project) => takes.reduce((next, { path, take, duration }) => {
     // createScene snaps the length to one the generator can make.
     const scene = createScene({ title: stem(path), duration })
-    return addVideoVersion(addScene(next, scene), scene.id, take, duration, `Imported ${fileName(path)}`)
+    return addVideoVersion(addSceneToEpisode(next, scene, episodeId), scene.id, take, duration, `Imported ${fileName(path)}`)
   }, project)
 }

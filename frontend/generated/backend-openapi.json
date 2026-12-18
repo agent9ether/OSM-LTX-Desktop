@@ -366,6 +366,17 @@
             ],
             "title": "Assistantserverurl"
           },
+          "assistantSteer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantsteer"
+          },
           "assistantToolCalls": {
             "anyOf": [
               {
@@ -1253,6 +1264,11 @@
             ],
             "title": "Reply Tokens"
           },
+          "steer": {
+            "default": false,
+            "title": "Steer",
+            "type": "boolean"
+          },
           "tool_calls": {
             "anyOf": [
               {
@@ -1305,6 +1321,11 @@
               }
             ],
             "title": "Server Context Tokens"
+          },
+          "steer": {
+            "default": false,
+            "title": "Steer",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5422,7 +5443,8 @@
               "swap_scene_character",
               "delete_scene",
               "storyboard_snapshot",
-              "restore_storyboard"
+              "restore_storyboard",
+              "add_episode"
             ],
             "title": "Op",
             "type": "string"
@@ -5553,7 +5575,8 @@
               "swap_scene_character",
               "delete_scene",
               "storyboard_snapshot",
-              "restore_storyboard"
+              "restore_storyboard",
+              "add_episode"
             ],
             "title": "Op",
             "type": "string"

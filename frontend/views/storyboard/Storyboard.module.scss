@@ -623,3 +623,33 @@
     line-height: 1;
   }
 }
+
+// OSM: the episode bar above the scenes.
+.episodes {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+}
+
+.episodeTab,
+.episodeOn {
+  padding: 4px 10px;
+  border: 1px solid var(--semantic-bg-separator-primary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.episodeOn {
+  background: var(--semantic-bg-action-secondary-enabled);
+  font-weight: 600;
+}
+
+.episodeTools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-left: auto;
+}

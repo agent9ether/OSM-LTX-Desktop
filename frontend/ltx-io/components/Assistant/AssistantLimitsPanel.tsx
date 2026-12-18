@@ -20,12 +20,14 @@ export function AssistantLimitsPanel({
   const [limits, setLimits] = useState<AssistantLimits | null>(null);
   const [typed, setTyped] = useState<Partial<Record<LimitKey, string>>>({});
   const [autoCompact, setAutoCompact] = useState(false);
+  const [steer, setSteer] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const show = (next: AssistantLimits) => {
     setLimits(next);
     setAutoCompact(next.auto_compact);
+    setSteer(next.steer ?? false);
     setTyped(Object.fromEntries(limitRows(next).filter((row) => row.changed).map((row) => [row.key, String(row.value)])));
   };
 
@@ -88,11 +90,15 @@ export function AssistantLimitsPanel({
         <input type="checkbox" checked={autoCompact} onChange={(event) => setAutoCompact(event.target.checked)} />
         Compact on its own when the chat nears its history limit
       </label>
+      <label className={styles.check}>
+        <input type="checkbox" checked={steer} onChange={(event) => setSteer(event.target.checked)} />
+        Keep chatting while videos generate (LM Studio and Gemini; a new message stops the wait, the videos keep going)
+      </label>
       <div className={styles.actions}>
         <Button appearance="neutral" hierarchy="primary" size="sm" label="Save" disabled={busy}
-          onClick={() => void save(limitsRequest(typed, autoCompact))} />
+          onClick={() => void save(limitsRequest(typed, { autoCompact, steer }))} />
         <Button appearance="neutral" hierarchy="secondary" size="sm" label="Reset" disabled={busy}
-          onClick={() => void save({ auto_compact: false })} />
+          onClick={() => void save({ auto_compact: false, steer: false })} />
         <Button appearance="neutral" hierarchy="secondary" size="sm" label="Compact this chat"
           disabled={busy || !canCompact || !chatId} onClick={() => void compact()} />
       </div>

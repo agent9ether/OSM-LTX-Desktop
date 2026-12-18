@@ -26,6 +26,7 @@ SceneId = Annotated[str, Field(description="A scene id from get_project's scenes
 SceneStatus = Literal["draft", "needs-edit", "approved", "regenerate"]
 SceneLength = Literal[2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
 TimelineId = Annotated[str | None, Field(description="Omit for the active timeline.")]
+EpisodeId = Annotated[str | None, Field(description="An episode id from get_project's episodes.")]
 MediaKind = Literal["video", "image", "audio"]
 # The window is closed or busy: retrying the same call cannot help, so the model is told to stop.
 _UNREACHABLE = ("EDITOR_NOT_CONNECTED", "EDITOR_TIMEOUT")
@@ -115,11 +116,11 @@ async def _project_asset(deps: AssistantDeps, project_id: str, asset_id: str, ki
     return str(imported[0]["id"])
 
 
-def _story(snapshot: JsonDict) -> tuple[JsonValue, JsonValue]:
-    """The part of a snapshot a person edits: scenes and ingredients."""
+def _story(snapshot: JsonDict) -> tuple[JsonValue, JsonValue, JsonValue]:
+    """The part of a snapshot a person edits: scenes, ingredients and episodes."""
     inner = snapshot.get("snapshot")
     body = cast(JsonDict, inner) if isinstance(inner, dict) else {}
-    return body.get("scenes"), body.get("ingredients")
+    return body.get("scenes"), body.get("ingredients"), body.get("episodes")
 
 
 async def _undoable(deps: AssistantDeps, project_id: str, change: Callable[[], Awaitable[JsonDict]]) -> JsonDict:
@@ -196,12 +197,13 @@ async def add_scene(
     shot_notes: Annotated[str | None, Field(description="Notes for people; not sent to the model.")] = None,
     act: Annotated[str | None, Field(description='Group label, e.g. "Act I".')] = None,
     duration: SceneLength | None = None,
-    after_scene_id: Annotated[str | None, Field(description="Insert after this scene. Omit to add at the end.")] = None,
+    after_scene_id: Annotated[str | None, Field(description="Insert after this scene. Omit to add at the end (of the episode, with episode_id).")] = None,
+    episode_id: EpisodeId = None,
 ) -> JsonDict:
-    """Add a scene to a project's storyboard. Returns its scene_id."""
+    """Add a scene to a project's storyboard, optionally in an episode. Returns its scene_id."""
     return await _undoable(ctx.deps, project_id, lambda: _editor(
         ctx.deps, "add_scene", project_id=project_id, title=title, prompt=prompt, dialog=dialog,
-        shot_notes=shot_notes, act=act, duration=duration, after_scene_id=after_scene_id))
+        shot_notes=shot_notes, act=act, duration=duration, after_scene_id=after_scene_id, episode_id=episode_id))
 
 
 @tools.tool
@@ -209,11 +211,13 @@ async def update_scene(
     ctx: RunContext[AssistantDeps], project_id: ProjectId, scene_id: SceneId,
     title: str | None = None, prompt: str | None = None, dialog: str | None = None, shot_notes: str | None = None,
     act: str | None = None, duration: SceneLength | None = None, status: SceneStatus | None = None,
+    episode_id: Annotated[str | None, Field(description='Move the scene to this episode, or "none" to take it out of its episode.')] = None,
 ) -> JsonDict:
-    """Change a scene's text, length or review status. Fields left out stay as they are."""
+    """Change a scene's text, length, review status or episode. Fields left out stay as they are."""
+    episode = "" if episode_id == "none" else episode_id
     return await _undoable(ctx.deps, project_id, lambda: _editor(
         ctx.deps, "update_scene", project_id=project_id, scene_id=scene_id, title=title, prompt=prompt,
-        dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status))
+        dialog=dialog, shot_notes=shot_notes, act=act, duration=duration, status=status, episode_id=episode))
 
 
 @tools.tool
@@ -247,10 +251,18 @@ async def generate_scene(
 
 
 @tools.tool
-async def storyboard_to_timeline(ctx: RunContext[AssistantDeps], project_id: ProjectId) -> JsonDict:
+async def storyboard_to_timeline(ctx: RunContext[AssistantDeps], project_id: ProjectId, episode_id: Annotated[
+    str | None, Field(description="Only this episode's scenes, in a timeline named after it. Omit for every scene.")] = None) -> JsonDict:
     """Lay every scene's current version out, in order, as a new timeline named "Storyboard cut".
     Existing timelines are not changed; scenes without a version are skipped and listed."""
-    return await _run(ctx.deps, "storyboard_to_timeline", project_id=project_id)
+    return await _run(ctx.deps, "storyboard_to_timeline", project_id=project_id, episode_id=episode_id)
+
+
+@tools.tool
+async def add_episode(ctx: RunContext[AssistantDeps], project_id: ProjectId, title: Annotated[
+    str | None, Field(description='Omit for "Episode N".')] = None) -> JsonDict:
+    """Add an episode at the end of a series project. Put scenes in it with add_scene or update_scene episode_id."""
+    return await _undoable(ctx.deps, project_id, lambda: _editor(ctx.deps, "add_episode", project_id=project_id, title=title))
 
 
 @tools.tool

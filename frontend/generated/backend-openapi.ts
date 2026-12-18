@@ -2434,6 +2434,8 @@ export interface components {
             assistantServerModel?: string | null;
             /** Assistantserverurl */
             assistantServerUrl?: string | null;
+            /** Assistantsteer */
+            assistantSteer?: boolean | null;
             /** Assistanttoolcalls */
             assistantToolCalls?: number | null;
             /** Budgetmode */
@@ -2663,6 +2665,11 @@ export interface components {
             model_requests?: number | null;
             /** Reply Tokens */
             reply_tokens?: number | null;
+            /**
+             * Steer
+             * @default false
+             */
+            steer: boolean;
             /** Tool Calls */
             tool_calls?: number | null;
         };
@@ -2683,6 +2690,11 @@ export interface components {
             provider: "gemini" | "local" | "server";
             /** Server Context Tokens */
             server_context_tokens?: number | null;
+            /**
+             * Steer
+             * @default false
+             */
+            steer: boolean;
         };
         /** AssistantModelDownloadProgress */
         AssistantModelDownloadProgress: {
@@ -4205,7 +4217,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "set_storyboard_settings" | "swap_scene_character" | "delete_scene" | "storyboard_snapshot" | "restore_storyboard";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "set_storyboard_settings" | "swap_scene_character" | "delete_scene" | "storyboard_snapshot" | "restore_storyboard" | "add_episode";
         };
         /** EditorBridgePollRequest */
         EditorBridgePollRequest: {
@@ -4245,7 +4257,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "set_storyboard_settings" | "swap_scene_character" | "delete_scene" | "storyboard_snapshot" | "restore_storyboard";
+            op: "list_projects" | "get_project" | "create_project" | "add_media" | "place_clip" | "move_clip" | "trim_clip" | "split_clip" | "delete_clips" | "undo" | "add_scene" | "update_scene" | "move_scene" | "set_scene_version" | "generate_scene" | "storyboard_to_timeline" | "add_ingredient" | "update_ingredient" | "add_ingredient_images" | "link_ingredient" | "unlink_ingredient" | "set_scene_start_frame" | "add_scene_comment" | "resolve_scene_comment" | "set_version_verdict" | "set_scene_transition" | "set_storyboard_settings" | "swap_scene_character" | "delete_scene" | "storyboard_snapshot" | "restore_storyboard" | "add_episode";
         };
         /** EditorCommandResponse */
         EditorCommandResponse: {

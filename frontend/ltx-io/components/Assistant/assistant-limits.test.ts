@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { limitRows, type AssistantLimits } from './assistant-limits.ts'
+import { limitRows, limitsRequest, type AssistantLimits } from './assistant-limits.ts'
 
 const values = { reply_tokens: 8192, history_kb: 128, model_requests: 16, tool_calls: 24, jobs: 12 }
 
@@ -26,5 +26,13 @@ describe('limitRows', () => {
     const rows = limitRows(limits({}))
     assert.deepEqual(rows.map((row) => row.key), ['reply_tokens', 'history_kb', 'model_requests', 'tool_calls', 'jobs'])
     assert.equal(rows.find((row) => row.key === 'history_kb')!.value, 128)
+  })
+})
+
+describe('limitsRequest', () => {
+  // Bug (9): the steering switch shows on, but Save never sends it, so messages still wait for the videos.
+  it('sends the steering and auto-compact switches with the typed limits', () => {
+    assert.deepEqual(limitsRequest({ jobs: '20' }, { autoCompact: false, steer: true }), { auto_compact: false, steer: true, jobs: 20 })
+    assert.equal(limitsRequest({}, { autoCompact: true, steer: false }).steer, false)
   })
 })

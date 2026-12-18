@@ -70,6 +70,7 @@ export function createScene(fields: Partial<Omit<Scene, 'id' | 'createdAt'>> = {
     events: [],
     transition: fields.transition ?? 'cut',
     videoModel: fields.videoModel ?? null,
+    episodeId: fields.episodeId ?? null,
     id: makeId('scene'),
     createdAt: Date.now(),
   }
@@ -476,16 +477,21 @@ export function spokenLines(dialog: string): string {
  * A new timeline with every scene's current version in scene order on V1 (and its sound on A1). Scenes
  * without a version are skipped and listed. Existing timelines are left as they are.
  */
-export function buildStoryboardTimeline(project: Project): { project: Project; timelineId: string; skipped: string[] } {
+export function buildStoryboardTimeline(project: Project, episodeId: string | null = null): { project: Project; timelineId: string; skipped: string[] } {
+  // OSM: one episode's cut, named after it; null: every scene.
+  const episode = episodeId === null ? null : project.episodes.find((candidate) => candidate.id === episodeId)
+  if (episodeId !== null && !episode) throw new StoryboardError(`No episode '${episodeId}' in this project.`)
+  const scenes = episode ? project.scenes.filter((scene) => scene.episodeId === episode.id) : project.scenes
+  const baseName = episode ? `${STORYBOARD_TIMELINE_NAME} — ${episode.title}` : STORYBOARD_TIMELINE_NAME
   const existingNames = new Set(project.timelines.map((timeline) => timeline.name))
-  let name = STORYBOARD_TIMELINE_NAME
-  for (let n = 2; existingNames.has(name); n += 1) name = `${STORYBOARD_TIMELINE_NAME} ${n}`
+  let name = baseName
+  for (let n = 2; existingNames.has(name); n += 1) name = `${baseName} ${n}`
   const timeline = createDefaultTimeline(name)
 
   const assets: Asset[] = []
   const placed: Scene[] = []
   const skipped: string[] = []
-  for (const scene of project.scenes) {
+  for (const scene of scenes) {
     const asset = sceneAsset(project, scene)
     if (asset) {
       assets.push(asset)

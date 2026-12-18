@@ -168,6 +168,9 @@ class AppSettings(SettingsBaseModel):
     assistant_jobs: int | None = None
     # OSM: summarize a long chat on its own before a turn once it nears its history limit.
     assistant_auto_compact: bool = False
+    # OSM: keep chatting while videos generate (the server and Gemini assistants; never the local one,
+    # which shares the GPU with the jobs). A reply frees the chat, and a new message ends a wait.
+    assistant_steer: bool = False
     seed_locked: bool = False
     locked_seed: int = 42
     models_dir: str = ""

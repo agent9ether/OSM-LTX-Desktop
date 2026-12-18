@@ -30,6 +30,7 @@ class FakeWindow:
         self.assets: list[dict] = []
         self.scenes = {"scene-1": {"title": "Arrival", "prompt": "Old prompt", "dialog": "Hi."}, "scene-2": {"title": "Exit"}}
         self.projects = {PROJECT: (self.scenes, self.assets), OTHER: ({"other-1": {"title": "Elsewhere"}}, [])}
+        self.episodes: list[dict] = []
         self.generation_id = generation_id
         self.test_state = test_state
         self.activity_during: dict[str, str] = {}
@@ -48,11 +49,16 @@ class FakeWindow:
             return {"id": args["project_id"], "assets": copy.deepcopy(assets), "timelines": [{"id": "t", "clips": []}],
                     "scenes": [{"id": key, **value, "current_video": None} for key, value in scenes.items()]}
         if op == "storyboard_snapshot":
-            return {"snapshot": {"scenes": copy.deepcopy(scenes), "ingredients": [], "assets": copy.deepcopy(assets)}}
+            return {"snapshot": {"scenes": copy.deepcopy(scenes), "ingredients": [], "assets": copy.deepcopy(assets),
+                                 "episodes": copy.deepcopy(self.episodes)}}
         if op == "restore_storyboard":
             scenes.clear()
             scenes.update(copy.deepcopy(args["snapshot"]["scenes"]))
+            self.episodes[:] = copy.deepcopy(args["snapshot"].get("episodes", []))
             return {"restored": True}
+        if op == "add_episode":
+            self.episodes.append({"id": f"episode-{len(self.episodes) + 1}", "title": args.get("title") or f"Episode {len(self.episodes) + 1}"})
+            return {"episode_id": self.episodes[-1]["id"]}
         if op == "add_media":
             added = [{"id": f"asset-{len(assets) + i}", "type": "video", "path": "C:/projects/p/" + ntpath.basename(path)}
                      for i, path in enumerate(args["paths"])]
@@ -362,3 +368,28 @@ def test_the_open_project_reaches_the_instructions_only_when_one_is_open(client,
     assert f'"Salt & Neon" (project_id {PROJECT}) open on its Storyboard tab' in provider.instructions[-1]
     assert client.post("/api/assistant/turn", json=request_body("Hello")).status_code == 200
     assert "project_id" not in provider.instructions[-1]
+
+
+# 23 (episodes list 11)
+def test_update_scene_without_an_episode_leaves_the_scene_in_its_episode(client, setup_agent, window):
+    """Bug: renaming a scene sends an empty episode and takes it out of its episode."""
+    provider, _ = setup_agent
+    turn(client, provider, rename("Landing"),
+         call("update_scene", {"project_id": PROJECT, "scene_id": "scene-2", "episode_id": "none"}),
+         call("update_scene", {"project_id": PROJECT, "scene_id": "scene-1", "episode_id": "episode-2"}))
+    landing, out, moved = window.ops("update_scene")
+    assert "episode_id" not in landing
+    assert out["episode_id"] == ""
+    assert moved["episode_id"] == "episode-2"
+
+
+# 24 (episodes list 12)
+def test_add_episode_and_an_episode_cut_send_their_commands_and_undo_removes_the_episode(client, setup_agent, window):
+    """Bug: the episode cut includes the whole series, or an episode the assistant made cannot be undone."""
+    provider, _ = setup_agent
+    turn(client, provider, call("add_episode", {"project_id": PROJECT, "title": "Pilot"}),
+         call("storyboard_to_timeline", {"project_id": PROJECT, "episode_id": "episode-1"}))
+    assert window.episodes == [{"id": "episode-1", "title": "Pilot"}]
+    assert window.ops("storyboard_to_timeline") == [{"project_id": PROJECT, "episode_id": "episode-1"}]
+    turn(client, provider, undo())
+    assert window.episodes == []

@@ -291,6 +291,7 @@ EditorOp = Literal[
     "delete_scene",
     "storyboard_snapshot",
     "restore_storyboard",
+    "add_episode",
 ]
 
 
@@ -2762,6 +2763,8 @@ class AssistantLimitsRequest(BaseModel):
     tool_calls: int | None = Field(default=None, ge=1, le=ASSISTANT_LIMITS.max_tool_calls)
     jobs: int | None = Field(default=None, ge=1, le=ASSISTANT_LIMITS.max_jobs)
     auto_compact: bool = False
+    # Keep chatting while videos generate: a message does not wait for the jobs of the turn before it.
+    steer: bool = False
 
 
 class AssistantLimitOverrides(BaseModel):
@@ -2782,6 +2785,7 @@ class AssistantLimitsResponse(BaseModel):
     defaults: AssistantLimitValues
     overrides: AssistantLimitOverrides
     auto_compact: bool
+    steer: bool = False
 
 
 class AssistantCompactResponse(BaseModel):

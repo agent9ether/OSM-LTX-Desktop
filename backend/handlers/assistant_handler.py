@@ -121,6 +121,8 @@ Storyboard
 - put_in_scene and place_clip take a Gen Space asset ID or an asset ID from get_project's
   assets. place_clip and delete_clips edit the timeline (get_project with
   include_timelines for clip IDs); undo_timeline_edit undoes the last timeline edit.
+- A series project has episodes (get_project's episodes; each scene's episode_id). add_episode
+  makes one; add_scene and update_scene take episode_id; storyboard_to_timeline can cut one episode.
 - delete_scene removes a scene; its videos stay in the project's assets. Delete only what
   the user asked to delete. undo_storyboard_change reverses the last storyboard change made
   from this assistant, one step per call. If it says the storyboard changed since, ask the
@@ -272,6 +274,10 @@ _MIN_SERVER_HISTORY_BYTES = 8000
 
 # OSM: compacting a chat. The model writes a summary it can continue from; the chat's history is
 # then that summary, the IDs from earlier turns, and the latest exchange.
+_STEERED_TEXT = "Still generating. You sent a new message, so I stopped waiting; the jobs keep running."
+# OSM: assistants that may answer while videos generate; the local one shares the GPU with the jobs.
+_STEERING_PROVIDERS = ("server", "gemini")
+
 _TAB_NAMES = {"storyboard": "Storyboard", "ingredients": "Ingredients", "review": "Review",
               "gen-space": "Gen Space", "video-editor": "Timeline"}
 
@@ -727,11 +733,12 @@ class AssistantHandler:
         """OSM: the limits the assistant window shows, for the selected assistant."""
         with self._lock:
             provider, auto = self._state.app_settings.assistant_provider, self._state.app_settings.assistant_auto_compact
+            steer = self._state.app_settings.assistant_steer
         context = self._server_context_tokens() if provider == "server" else None
         return AssistantLimitsResponse(provider=provider, server_context_tokens=context,
                                        effective=self._effective_limits(provider, context),
                                        defaults=self._default_limits(provider, context),
-                                       overrides=self._overrides(), auto_compact=auto)
+                                       overrides=self._overrides(), auto_compact=auto, steer=steer)
 
     def set_limits(self, req: AssistantLimitsRequest) -> AssistantLimitsResponse:
         """OSM: saves the window's limits; a value left out goes back to the default."""
@@ -740,6 +747,7 @@ class AssistantHandler:
             s.assistant_reply_tokens, s.assistant_history_kb = req.reply_tokens, req.history_kb
             s.assistant_model_requests, s.assistant_tool_calls, s.assistant_jobs = req.model_requests, req.tool_calls, req.jobs
             s.assistant_auto_compact = req.auto_compact
+            s.assistant_steer = req.steer
             self._save_settings()
         return self.limits()
 
@@ -833,6 +841,11 @@ class AssistantHandler:
                 self._store.delete_assistant_conversation(conversation_id)
             except UnavailableError as exc:
                 raise HTTPError(503, "STORE_UNAVAILABLE") from exc
+
+    def _steers(self, provider: str | None) -> bool:
+        """OSM: whether messages may go ahead of this provider's running jobs."""
+        with self._lock:
+            return provider in _STEERING_PROVIDERS and self._state.app_settings.assistant_steer
 
     @staticmethod
     def _finished(run: AssistantRun) -> bool:
@@ -968,6 +981,9 @@ class AssistantHandler:
         latest = self._store.get_latest_assistant_run(conversation_id)
         if latest is not None:
             run = AssistantRun.load(latest)
+            # OSM: with steering on, a queued message ends a wait on jobs instead of queueing behind it.
+            if not self._finished(run) and self._steer_past(run, conversation_id):
+                return None  # The run's continuation now ends, and its exit drains the queue again.
             # Paused, waiting and failed turns block new turns until someone acts on them.
             if not self._finished(run):
                 return None
@@ -1017,8 +1033,10 @@ class AssistantHandler:
                     await asyncio.to_thread(self._store.set_assistant_queue_error, conversation_id, request.request_id, error.detail)
                     await asyncio.to_thread(self._store.set_assistant_queue_hold, conversation_id, True)
                     return
-                if response is None or response.status != "complete":
+                if (response is None or response.status != "complete") and conversation_id not in self._drain_again:
                     return  # Its continuation, Continue, Retry or Stop drains again when it settles.
+                # OSM: a message queued while this turn ran asked for another read: with steering on it
+                # can go past the waiting turn, and nothing else would read the queue until the jobs finish.
         except Exception as exc:
             log_background_exception("assistant-queue", exc)
         finally:
@@ -1062,6 +1080,24 @@ class AssistantHandler:
                             note = " (aspectRatio followed that clip's start frame; with a new start frame use auto)"
                     return "\n\nPrevious clip settings in this chat: " + json.dumps(settings, separators=(",", ":")) + note
         return ""
+
+    def _running_jobs_note(self, run: AssistantRun) -> str:
+        """OSM: jobs that earlier messages in this chat queued and that are still running, so a message
+        sent past them (steering) knows they exist and does not queue them again."""
+        rows: list[dict[str, object]] = []
+        for previous in self._runs(run.request.conversation_id)[-_SETTINGS_LOOKBACK_RUNS:]:
+            if previous.request.request_id == run.request.request_id:
+                continue
+            for number, generation_id in previous.jobs.items():
+                generation = self._generation(generation_id)
+                if generation is not None and generation.status in ("queued", "running", "cancelling"):
+                    rows.append({"generation_id": generation_id, "job_number": int(number),
+                                 "status": generation.status, "feature": generation.feature})
+        if not rows:
+            return ""
+        return ("\n\nJobs that earlier messages in this chat queued are still running. They are not part of this "
+                "request: do not queue them again; check them with get_generation_status. "
+                + json.dumps(rows, separators=(",", ":")))
 
     def _response(self, run: AssistantRun) -> AssistantTurnResponse:
         assert run.response is not None
@@ -1308,6 +1344,7 @@ class AssistantHandler:
                                  attachments=step.attachments, viewed=viewed)
 
         context = await asyncio.to_thread(self._server_context_tokens) if provider == "server" else None
+        running_jobs = await asyncio.to_thread(self._running_jobs_note, run)
         limits = self._effective_limits(provider, context)
         with self._lock:
             auto_compact = self._state.app_settings.assistant_auto_compact
@@ -1350,7 +1387,7 @@ class AssistantHandler:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
-                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + f"\n\nThis request can queue at most {limits.jobs} jobs.",
+                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + running_jobs + f"\n\nThis request can queue at most {limits.jobs} jobs.",
                     toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
                     model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": limits.reply_tokens},
@@ -1453,8 +1490,9 @@ class AssistantHandler:
             )
         else:
             # Gemini needs no GPU, so with the flag on a written reply frees the chat; the job cards report the jobs.
-            with self._lock:
-                release = run.provider == "gemini" and self._state.app_settings.assistant_parallel_gemini
+            # OSM: with steering on, the server assistant does the same (never the local one, which shares the GPU).
+            release = self._steers(run.provider) or (
+                run.provider == "gemini" and self._state.app_settings.assistant_parallel_gemini)
             run.response = AssistantTurnResponse(
                 text=result.output, run_id=run_id,
                 status="waiting" if not release and self._waiting(run.generation_ids()) else "complete",
@@ -1495,6 +1533,45 @@ class AssistantHandler:
         if generation.status == "cancelled":
             return {"status": "cancelled", "message": "The user cancelled this job. Do not queue it again unless the user asks."}
         return generation_result(generation, self._assets, self._failure)
+
+    def _steer_past(self, run: AssistantRun, conversation_id: str) -> bool:
+        """OSM: off the loop. Close a run that only waits on its jobs, for a message queued behind it.
+
+        The jobs keep running; open waits are answered "still running". False (nothing changed)
+        unless steering is on for its provider, the run is waiting, and no step of it is running now.
+        """
+        if run.stopped or run.response is None or run.response.status != "waiting" or not self._steers(run.provider):
+            return False
+        if not self._queued(conversation_id) or self._store.assistant_queue_on_hold(conversation_id):
+            return False
+        run_id = run.request.request_id
+        with self._lock:
+            tasks = self._active.get(run_id)
+            if tasks is not None and tasks.step is not None:
+                return False  # The model is answering now; the message waits for that step.
+            history = ModelMessagesTypeAdapter.validate_json(run.history)
+            waited_on_calls = bool(run.pending_calls)
+            if waited_on_calls:
+                open_calls = {part.tool_call_id: part.tool_name for message in history for part in message.parts
+                              if isinstance(part, ToolCallPart) and part.tool_call_id in run.pending_calls}
+                returns = [ToolReturnPart(tool_name, {
+                    "status": "still running", "generation_id": run.pending_calls[call_id],
+                    "message": "The user sent a new message, so this wait ended. The job keeps running; "
+                               "check it with get_generation_status. Do not queue it again.",
+                }, tool_call_id=call_id) for call_id, tool_name in open_calls.items()]
+                history += [ModelRequest(parts=returns), ModelResponse(parts=[TextPart(_STEERED_TEXT)])]
+                run.history = ModelMessagesTypeAdapter.dump_json(history).decode()
+                run.pending_calls = {}
+            # A written reply keeps its text; a wait that just ended says why.
+            text = _STEERED_TEXT if waited_on_calls or not run.response.text else run.response.text
+            run.response = AssistantTurnResponse(text=text, run_id=run_id, status="complete")
+            self._save(run)
+            wake = tasks.wake if tasks is not None and tasks.continuation is not None else None
+        if wake is not None and self._loop is not None:
+            with suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(wake.set)
+            return True
+        return False
 
     def _close_after_cancel(self, run: AssistantRun, cancelled: list[int]) -> AssistantTurnResponse:
         statuses = {int(number): generation.status for number, generation_id in run.jobs.items()
