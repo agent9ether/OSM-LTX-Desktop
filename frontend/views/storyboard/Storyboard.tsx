@@ -4,7 +4,7 @@
  * and Open in Timeline, which lays the current versions out as a new timeline.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Film, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Film, ImagePlus, LayoutGrid, List, MoreHorizontal, Play, Plus, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
 
 import { Badge, type BadgeAppearance } from '@/ds/Badge/Badge'
 import { Button } from '@/ds/Button/Button'
@@ -20,6 +20,8 @@ import {
 } from '../../types/project-model'
 import { queueSceneGeneration } from './scene-generation'
 import { VideoModelSelect } from './VideoModelSelect'
+import { addVisualAssetToProject } from '../../lib/asset-copy'
+import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, importScenes, uploadSceneVersion, uploadStartImage, type ProjectChange, type UploadDeps } from './storyboard-upload'
 import { sceneVideoModel } from './storyboard-video'
 import { queueSceneCharacterSwap, swappableCharacters } from './scene-swap'
 import {
@@ -47,6 +49,35 @@ import {
   type SceneEdit,
 } from './storyboard-model'
 import styles from './Storyboard.module.scss'
+
+/** Seconds of a video file, read by the browser. */
+function videoSeconds(path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    const timer = setTimeout(() => reject(new Error(`Timed out reading the length of '${path}'.`)), 15000)
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => {
+      clearTimeout(timer)
+      if (Number.isFinite(video.duration) && video.duration > 0) resolve(video.duration)
+      else reject(new Error(`Could not read the length of '${path}'.`))
+    }
+    video.onerror = () => { clearTimeout(timer); reject(new Error(`Could not open '${path}' as a video.`)) }
+    video.src = pathToFileUrl(path)
+  })
+}
+
+function uploadDeps(projectId: string): UploadDeps {
+  return { copy: (path, kind) => addVisualAssetToProject(path, projectId, kind), duration: videoSeconds }
+}
+
+async function pickFiles(kind: 'video' | 'image', multiple: boolean): Promise<string[]> {
+  const paths = await window.electronAPI.showOpenFileDialog({
+    title: kind === 'video' ? (multiple ? 'Import videos as scenes' : 'Upload a video') : 'Upload a start image',
+    filters: [kind === 'video' ? { name: 'Videos', extensions: [...VIDEO_EXTENSIONS] } : { name: 'Images', extensions: [...IMAGE_EXTENSIONS] }],
+    properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
+  })
+  return paths ?? []
+}
 
 const STATUS_LABEL: Record<SceneStatus, string> = {
   draft: 'Draft',
@@ -154,6 +185,22 @@ export function Storyboard({ project }: { project: Project }) {
       setMessage(errorText(error))
     }
   }, [project, setProject])
+
+  // OSM: copy the picked files in, then change the latest project once; a failed copy changes nothing.
+  const upload = useCallback(async (kind: 'video' | 'image', multiple: boolean, make: (paths: string[], deps: UploadDeps) => Promise<ProjectChange>) => {
+    const paths = await pickFiles(kind, multiple)
+    if (!paths.length) return
+    setBusy(true)
+    setMessage(null)
+    try {
+      const change = await make(paths, uploadDeps(project.id))
+      edit(change)
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }, [edit, project.id])
 
   const editScene = (sceneId: string, sceneEdit: SceneEdit) => edit((latest) => updateScene(latest, sceneId, sceneEdit))
 
@@ -350,6 +397,8 @@ export function Storyboard({ project }: { project: Project }) {
             {missing.length > 0 ? (
               <Button appearance="neutral" hierarchy="secondary" size="sm" label={`Generate ${missing.length} missing`} leftIcon={<Sparkles size={14} />} disabled={busy} onClick={() => void generate(missing.map((scene) => scene.id))} />
             ) : null}
+            <Button appearance="neutral" hierarchy="secondary" size="sm" label="Import videos" leftIcon={<Upload size={14} />} disabled={busy}
+              onClick={() => void upload('video', true, (paths, deps) => importScenes(paths, deps))} />
             <Button appearance="neutral" hierarchy="secondary" size="sm" label="Add scene" leftIcon={<Plus size={14} />} onClick={addNewScene} />
           </div>
           {message ? <p className={styles.message}>{message}</p> : null}
@@ -495,6 +544,8 @@ export function Storyboard({ project }: { project: Project }) {
               ))}
             </select>
           </label>
+          <Button appearance="neutral" hierarchy="secondary" size="sm" label="Upload start image" leftIcon={<ImagePlus size={14} />} disabled={busy}
+            onClick={() => void upload('image', false, ([path], deps) => uploadStartImage(selected.id, path, deps))} />
           <label className={styles.field}>
             <span className={styles.fieldLabel}>Video model</span>
             <VideoModelSelect className={styles.select} ariaLabel="Video model for this scene"
@@ -551,6 +602,9 @@ export function Storyboard({ project }: { project: Project }) {
               disabled={busy || selected.pendingGenerationId !== null || !selected.prompt.trim()}
               onClick={() => void generate([selected.id])}
             />
+            <Button appearance="neutral" hierarchy="secondary" size="md" label="Upload video" leftIcon={<Upload size={14} />}
+              disabled={busy || selected.pendingGenerationId !== null}
+              onClick={() => void upload('video', false, ([path], deps) => uploadSceneVersion(selected.id, path, deps))} />
             <Button appearance="neutral" hierarchy="secondary" size="md" label="Open in Timeline" leftIcon={<Film size={14} />} onClick={openInTimeline} />
           </div>
         </aside>

@@ -28,15 +28,16 @@ from api_types import (
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
     AssistantCompactResponse, AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
     AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse,
-    AssistantTurnRequest, AssistantTurnResponse,
+    AssistantTurnRequest, AssistantTurnResponse, AssistantWorkspace,
     DownloadedLocalVideoGenerationModelSpecItem,
     GenerateVideoModelsSpecsResponse, Generation, IcLoraListResponse, LoraListResponse, LTXVideoGenAspectRatio, OfferingId,
     VideoMeta,
 )
-from handlers.assistant_tools import AssistantDeps, describe_asset, generation_result, tool_hooks, tools
+from handlers.assistant_tools import AssistantDeps, EditorCall, StoryboardUndo, describe_asset, generation_result, tool_hooks, tools
 # OSM: registers the image tools on `tools`.
 import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_comfy_video_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_storyboard_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history, turn_starts
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
@@ -108,6 +109,22 @@ ComfyUI video models
   such as a finished generate_image output.
 - Each model lists the free RAM it needs to start. When free_ram_gb is lower, say so
   when queueing. If a ComfyUI job fails, tell the user its failure reason.
+
+Storyboard
+- The user's editor projects have storyboards: scenes in order, each with versions.
+  list_projects and get_project read them. put_in_scene puts a Gen Space video (an asset
+  ID, such as a finished job's output) into a scene as its newest version; earlier
+  versions are kept. set_scene_start_frame starts a scene from a Gen Space image.
+  add_scene and update_scene write scene text; set_scene_version picks the current
+  version; generate_scene queues a scene from its own prompt and counts as a job;
+  storyboard_to_timeline lays the finished cut out. Read get_project for scene IDs first.
+- put_in_scene and place_clip take a Gen Space asset ID or an asset ID from get_project's
+  assets. place_clip and delete_clips edit the timeline (get_project with
+  include_timelines for clip IDs); undo_timeline_edit undoes the last timeline edit.
+- delete_scene removes a scene; its videos stay in the project's assets. Delete only what
+  the user asked to delete. undo_storyboard_change reverses the last storyboard change made
+  from this assistant, one step per call. If it says the storyboard changed since, ask the
+  user before passing discard_later_changes.
 
 Write the prompt
 - Generation tools send your prompt to the video model; the app may refine it, but
@@ -255,6 +272,18 @@ _MIN_SERVER_HISTORY_BYTES = 8000
 
 # OSM: compacting a chat. The model writes a summary it can continue from; the chat's history is
 # then that summary, the IDs from earlier turns, and the latest exchange.
+_TAB_NAMES = {"storyboard": "Storyboard", "ingredients": "Ingredients", "review": "Review",
+              "gen-space": "Gen Space", "video-editor": "Timeline"}
+
+
+def _workspace_note(workspace: AssistantWorkspace | None) -> str:
+    """OSM: which project the user is looking at, so "this storyboard" needs no list_projects call."""
+    if workspace is None:
+        return ""
+    return (f"\n\nThe user has the project {json.dumps(workspace.project_name)} (project_id {workspace.project_id}) open "
+            f"on its {_TAB_NAMES[workspace.tab]} tab. \"This project\", \"the storyboard\" and \"the timeline\" mean this one.")
+
+
 COMPACT_INSTRUCTIONS = """You compact a long OSM assistant chat into a project summary, so the chat can go on
 with less history. Write it for yourself, as plain text: the project and its goal; the cast or subjects and how
 each looks; the decisions and settings the user approved; what was made, with the generation and asset IDs as
@@ -330,7 +359,10 @@ class AssistantHandler:
         image_status: Callable[[], ImageGenerationStatusResponse],
         video_catalog: Callable[[], VideoStudioCatalogResponse],
         failure: Callable[[str], str | None],
+        editor: EditorCall | None = None,
     ) -> None:
+        self._editor = editor
+        self._storyboard_undo = StoryboardUndo()
         self._image_catalog, self._image_status = image_catalog, image_status
         self._video_catalog, self._failure = video_catalog, failure
         self._save_settings = save_settings
@@ -1288,7 +1320,7 @@ class AssistantHandler:
             progress=lambda activity: self._set_progress(run_id, activity),
             auto_enhance=self._auto_enhance,
             chat_generation_ids=lambda: self._chat_generation_ids(run),
-            job_limit=limits.jobs,
+            job_limit=limits.jobs, editor=self._editor, storyboard_undo=self._storyboard_undo,
         )
         async def stream_events(_ctx: RunContext[AssistantDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
             parts: dict[int, str] = {}
@@ -1318,7 +1350,7 @@ class AssistantHandler:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
-                    instructions=INSTRUCTIONS + step.previous_settings + f"\n\nThis request can queue at most {limits.jobs} jobs.",
+                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + f"\n\nThis request can queue at most {limits.jobs} jobs.",
                     toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
                     model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": limits.reply_tokens},

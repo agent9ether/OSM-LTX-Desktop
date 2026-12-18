@@ -80,6 +80,8 @@ class FakeAssistantProvider:
         self.messages = []
         # The model settings (max_tokens...) of each model call.
         self.settings = []
+        # Tool names the model was offered, per call.
+        self.tools = []
         # (provider, model, base_url, api_key) of each model the agent opened.
         self.opened = []
 
@@ -91,6 +93,7 @@ class FakeAssistantProvider:
         self.instructions.append(info.instructions or "")
         self.messages.append(list(messages))
         self.settings.append(dict(info.model_settings or {}))
+        self.tools.append([tool.name for tool in info.function_tools])
         if not self.responses:
             return ModelResponse(parts=[TextPart("No further action.")])
         response = self.responses.popleft()

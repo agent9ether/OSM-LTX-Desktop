@@ -731,6 +731,7 @@ class AppHandler:
             save_settings=self.settings.save_settings,
             image_catalog=self.image_studio.catalog, image_status=self.image_generation.get_status,
             video_catalog=self.video_studio.catalog, failure=lambda generation_id: self.video_studio.failure(generation_id).message,
+            editor=lambda op, args: self.editor_bridge.call(op, args),
         )
         self.dashboard = DashboardHandler(store, self._lora_catalog_provider)
 

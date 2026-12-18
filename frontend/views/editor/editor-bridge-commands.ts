@@ -10,6 +10,8 @@ import { addGenericAssetToProject, addVisualAssetToProject } from '../../lib/ass
 import { pathToFileUrl } from '../../lib/file-url'
 import { readProject, readProjectIds } from '../../lib/project-storage'
 import type { Asset, Project } from '../../types/project-model'
+import { assetSchema, ingredientSchema, sceneSchema } from '../../types/project-model'
+import { z } from 'zod'
 import { addAssetsToEditor } from './editor-actions'
 import {
   EditorBridgeError,
@@ -31,7 +33,9 @@ import { createInitialEditorState, type EditorState } from './editor-state'
 import { loadEditorDocument } from './editor-actions'
 import {
   addScene,
+  addVideoVersion,
   buildStoryboardTimeline,
+  deleteScene,
   createScene,
   currentVersion,
   moveScene,
@@ -341,6 +345,36 @@ function storyboardToTimeline(projects: ProjectsApi, projectId: string): JsonObj
   return { timeline_id: built.timelineId, skipped_scenes: built.skipped, applied_to: store ? 'open editor' : 'saved project' }
 }
 
+const snapshotSchema = z.object({
+  scenes: z.array(sceneSchema),
+  ingredients: z.array(ingredientSchema),
+  assets: z.array(assetSchema),
+})
+type StoryboardSnapshot = z.infer<typeof snapshotSchema>
+
+/** What an assistant storyboard change can touch: scenes, ingredients, and the assets whose versions it adds. */
+export function storyboardSnapshot(project: Project): StoryboardSnapshot {
+  return { scenes: project.scenes, ingredients: project.ingredients, assets: project.assets }
+}
+
+function parseSnapshot(value: unknown): StoryboardSnapshot {
+  const parsed = snapshotSchema.safeParse(value)
+  if (!parsed.success) throw new EditorBridgeError('snapshot must be a storyboard_snapshot result.')
+  return parsed.data
+}
+
+/** Put scenes and ingredients back as they were. Assets the snapshot knew get their old versions back;
+ * assets added since stay, so media the user imported meanwhile is not lost. */
+export function restoreStoryboard(project: Project, snapshot: StoryboardSnapshot): Project {
+  const before = new Map(snapshot.assets.map((asset) => [asset.id, asset]))
+  return {
+    ...project,
+    scenes: snapshot.scenes,
+    ingredients: snapshot.ingredients,
+    assets: project.assets.map((asset) => before.get(asset.id) ?? asset),
+  }
+}
+
 export async function runEditorCommand(projects: ProjectsApi, op: string, rawArgs: JsonObject): Promise<JsonObject> {
   const args = readArgs(rawArgs)
   switch (op) {
@@ -392,20 +426,11 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
         if (scene.pendingGenerationId) throw new EditorBridgeError('Wait for this scene generation before attaching an existing video.')
         if (scene.assetId && scene.assetId !== assetId) {
           if (rawArgs.append_asset_version !== true) throw new EditorBridgeError('This scene already has another video asset; its versions were preserved.')
-          const existing = next.assets.find((candidate) => candidate.id === scene.assetId)!
-          if (sceneVersions(next, scene).some((version) => version.take.path === asset.path)) return next
           const take = {
             path: asset.path, bigThumbnailPath: asset.bigThumbnailPath, smallThumbnailPath: asset.smallThumbnailPath,
             width: asset.width, height: asset.height, createdAt: asset.createdAt,
           }
-          const takes = [...sceneVersions(next, scene).map((version) => version.take), take]
-          return {
-            ...next,
-            assets: next.assets.map((candidate) => candidate.id !== existing.id ? candidate : {
-              ...candidate, ...take, duration: asset.duration, takes, activeTakeIndex: takes.length - 1,
-            }),
-            scenes: next.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent(candidate, 'Edited video appended as a new version from Assets')),
-          }
+          return addVideoVersion(next, sceneId, take, asset.duration ?? 0, 'Edited video appended from Assets')
         }
         if (scene.assetId === assetId) return next
         return { ...next, scenes: next.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent({ ...candidate, assetId }, 'Existing video attached from project Assets')) }
@@ -470,6 +495,22 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const changes = storyboardChanges(rawArgs)
       saveProject(projects, projectId, (project) => ({ ...project, storyboard: { ...project.storyboard, ...changes } }))
       return { storyboard: requireProject(projectId).storyboard }
+    }
+    case 'delete_scene': {
+      const projectId = args.string('project_id')
+      const sceneId = args.string('scene_id')
+      saveProject(projects, projectId, (project) => deleteScene(project, sceneId))
+      return { deleted_scene_id: sceneId }
+    }
+    case 'storyboard_snapshot': {
+      const project = requireProject(args.string('project_id'))
+      return { snapshot: storyboardSnapshot(project) }
+    }
+    case 'restore_storyboard': {
+      const projectId = args.string('project_id')
+      const snapshot = parseSnapshot(rawArgs.snapshot)
+      saveProject(projects, projectId, (project) => restoreStoryboard(project, snapshot))
+      return { restored: true }
     }
     case 'set_scene_transition': {
       const projectId = args.string('project_id')

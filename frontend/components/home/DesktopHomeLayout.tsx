@@ -22,9 +22,12 @@ import { createDesktopExploreRuntime } from "@/ltx-io/runtime/createDesktopExplo
 import { paths } from "@/paths";
 
 import { useAppSettings } from "../../contexts/AppSettingsContext";
+import { useProjects } from "../../contexts/ProjectContext";
 import { GEMINI_KEY_REQUIRED_SETTINGS_DETAIL } from "../../lib/enhance-gemini-key";
 import {
+  assistantAvailableAt,
   homeLayoutChrome,
+  isProjectEditorPath,
   matchHomeShellEntry,
   shellPageHeaderSlot,
 } from "../../lib/home-shell";
@@ -35,6 +38,7 @@ import {
 import { LocalGenerationUnsupportedNotice } from "../LocalGenerationUnsupportedNotice";
 
 import styles from "./DesktopHomeLayout.module.scss";
+import { AssistantDockContext } from "./assistant-dock";
 import { DesktopHomeSidebar } from "./DesktopHomeSidebar";
 import { DesktopHomeSupportFab } from "./DesktopHomeSupportFab";
 // eslint-disable-next-line no-restricted-imports
@@ -74,7 +78,15 @@ function DesktopHomeLayoutBody({
   const isHomePage = shellEntry?.id === "home";
   const isAssetsPage = shellEntry?.id === "assets";
   const isAssistantPage = shellEntry?.id === "assistant";
-  const assistantAvailable = !isSettingsPage && shellEntry?.id !== "projects";
+  const assistantAvailable = assistantAvailableAt(pathname);
+  const { activeProject, currentTab } = useProjects();
+  const workspace = isProjectEditorPath(pathname) && activeProject
+    ? { project_id: activeProject.id, project_name: activeProject.name, tab: currentTab }
+    : null;
+  const assistantDock = useMemo(
+    () => ({ open: assistantOpen && assistantAvailable, toggle: () => setAssistantOpen((value) => !value) }),
+    [assistantOpen, assistantAvailable],
+  );
   const nagUnavailableReason =
     settings.nagScale <= 0
       ? "Negative prompt guidance (NAG) is turned off in Settings (strength is 0)."
@@ -231,6 +243,7 @@ function DesktopHomeLayoutBody({
                 {chrome.outletBlocked ? (
                   <LocalGenerationUnsupportedNotice />
                 ) : (
+                  <AssistantDockContext.Provider value={assistantDock}>
                   <Outlet
                     context={{
                       pageHeaderQueueControl: headerSlot === "page" ? queueControl : null,
@@ -238,12 +251,14 @@ function DesktopHomeLayoutBody({
                       beforeHeaderActions: <CautiousModePill />,
                     }}
                   />
+                  </AssistantDockContext.Provider>
                 )}
               </div>
             </main>
           </div>
           <DesktopAssistantPanel
             open={isAssistantPage || (assistantOpen && assistantAvailable)}
+            workspace={isAssistantPage ? null : workspace}
             fullPage={isAssistantPage}
             headerLeading={<HistoryNavButtons />}
             attachmentRequest={assistantAttachment}

@@ -7,6 +7,7 @@ import { HOME_FEATURES } from "./home-features.ts";
 import {
   HOME_SHELL_ENTRIES,
   areHomeFeaturesInNav,
+  assistantAvailableAt,
   getHomeShellEntry,
   homeLayoutChrome,
   homeLayoutOutletBlocked,
@@ -204,5 +205,15 @@ describe("isHomeFeaturePath", () => {
     assert.equal(isHomeFeaturePath(paths.home), false);
     assert.equal(isHomeFeaturePath(paths.assets), false);
     assert.equal(isHomeFeaturePath(paths.remote), false);
+  });
+});
+
+describe("assistantAvailableAt", () => {
+  it("opens beside a project's tabs but not on Settings or the projects list", () => {
+    // Bug (1): the assistant cannot be opened while working on a storyboard or the timeline.
+    assert.equal(assistantAvailableAt("/projects/project-1"), true);
+    assert.equal(assistantAvailableAt(paths.projects), false);
+    assert.equal(assistantAvailableAt(paths.settings), false);
+    assert.equal(assistantAvailableAt(paths.home), true);
   });
 });

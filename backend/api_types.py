@@ -288,6 +288,9 @@ EditorOp = Literal[
     "set_scene_transition",
     "set_storyboard_settings",
     "swap_scene_character",
+    "delete_scene",
+    "storyboard_snapshot",
+    "restore_storyboard",
 ]
 
 
@@ -2637,6 +2640,15 @@ class CreateTextToImageRequest(BaseModel):
 _UUID_PATTERN = r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
 
 
+class AssistantWorkspace(BaseModel):
+    """OSM: the project the user has open in the window, so "this storyboard" needs no lookup."""
+
+    model_config = ConfigDict(extra="forbid")
+    project_id: str = Field(min_length=1, max_length=200)
+    project_name: str = Field(max_length=200)
+    tab: Literal["storyboard", "ingredients", "review", "gen-space", "video-editor"]
+
+
 class AssistantTurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: str = Field(pattern=_UUID_PATTERN)
@@ -2645,6 +2657,7 @@ class AssistantTurnRequest(BaseModel):
     asset_ids: list[str] = Field(default_factory=list, max_length=ASSISTANT_LIMITS.attachments)
     provider: AssistantProviderKind | None = None
     model: str | None = None
+    workspace: AssistantWorkspace | None = None
     # Set by the route, never the client: which app the user sent from, for generation analytics.
     origin: SkipJsonSchema[Literal["desktop", "remote"]] = "desktop"
 
@@ -2675,6 +2688,7 @@ class AssistantQueueRequest(BaseModel):
     asset_ids: list[str] = Field(default_factory=list, max_length=ASSISTANT_LIMITS.attachments)
     provider: AssistantProviderKind | None = None
     model: str | None = None
+    workspace: AssistantWorkspace | None = None
 
 
 class AssistantQueuedMessage(BaseModel):

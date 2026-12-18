@@ -341,6 +341,50 @@ describe('storyboard scene commands', () => {
     assert.deepEqual(await versionPaths(projectId, sceneId), appended)
   })
 
+  it('delete_scene removes only that scene and keeps its video in the assets', async () => {
+    // Bug (12): deleting a scene takes its neighbours or its video asset with it.
+    const { addScene, createScene } = await storyboard()
+    const { projectId, sceneId } = await savedSceneProject('shot-a')
+    const other = createScene({ title: '25A' })
+    storage.writeProject(projectId, addScene(storage.readProject(projectId)!, other))
+    await commands.runEditorCommand(projects, 'delete_scene', { project_id: projectId, scene_id: sceneId })
+    const project = storage.readProject(projectId)!
+    assert.deepEqual(project.scenes.map((scene) => scene.id), [other.id])
+    assert.ok(project.assets.some((candidate) => candidate.id === 'shot-a'))
+  })
+
+  it('restore_storyboard brings back scenes, ingredients and old versions but keeps assets added since', async () => {
+    // Bug (13): undo leaves the appended version in place, or throws away media imported after the snapshot.
+    const { addScene, createScene } = await storyboard()
+    const { projectId, sceneId } = await savedSceneProject('shot-a')
+    const before = storage.readProject(projectId)!
+    const { snapshot } = await commands.runEditorCommand(projects, 'storyboard_snapshot', { project_id: projectId })
+    await commands.runEditorCommand(projects, 'update_scene', { project_id: projectId, scene_id: sceneId, asset_id: 'shot-b', append_asset_version: true })
+    await commands.runEditorCommand(projects, 'add_ingredient', { project_id: projectId, type: 'prop', name: 'Lamp' })
+    const changed = storage.readProject(projectId)!
+    storage.writeProject(projectId, addScene({ ...changed, assets: [...changed.assets, asset('imported-later', 'video', 3)] }, createScene({ title: 'Extra' })))
+
+    await commands.runEditorCommand(projects, 'restore_storyboard', { project_id: projectId, snapshot })
+    const restored = storage.readProject(projectId)!
+    assert.deepEqual(restored.scenes, before.scenes)
+    assert.deepEqual(restored.ingredients, before.ingredients)
+    assert.deepEqual(await versionPaths(projectId, sceneId), { paths: ['C:/media/shot-a'], current: 'C:/media/shot-a' })
+    assert.ok(restored.assets.some((candidate) => candidate.id === 'imported-later'))
+  })
+
+  it('restore_storyboard refuses a malformed snapshot and changes nothing', async () => {
+    // Bug (14): a broken snapshot wipes the storyboard.
+    const { projectId } = await savedSceneProject('shot-a')
+    const before = storage.readProject(projectId)
+    for (const snapshot of [undefined, { scenes: 'nope' }, { scenes: [], ingredients: [] }]) {
+      await assert.rejects(
+        commands.runEditorCommand(projects, 'restore_storyboard', { project_id: projectId, snapshot } as never),
+        /storyboard_snapshot result/,
+      )
+    }
+    assert.deepEqual(storage.readProject(projectId), before)
+  })
+
   it('generate_scene refuses a start_frame_path that is not an image', async () => {
     // Bug: a video or text path reaches image-to-video and the job fails later in the queue.
     const { projectId, sceneId } = await savedSceneProject()

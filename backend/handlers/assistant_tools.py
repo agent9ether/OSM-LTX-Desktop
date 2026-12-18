@@ -2,8 +2,8 @@
 
 import asyncio
 import re
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from typing import Annotated, Any, Literal, NoReturn, Protocol, Self
@@ -23,7 +23,7 @@ from api_types import (
     Asset, AssetCore, AssetListQuery, AssetMetadata, AudioAssetMetadata, AudioToVideoInputs, CreateAudioToVideoParams, CreateAudioToVideoRequest, CreateExtendRequest,
     CreateIcLoraRecipeRequest, CreateIcLoraSheetRequest, CreateImageToVideoRequest, CreateLoraRecipeRequest, CreateRetakeRequest,
     CreateTextToVideoRequest, DownloadedLocalVideoGenerationModelSpecItem,
-    DownloadSpec, ExtendInputs, ExtendParams, Generation, GenerationErrorCode, GenerationStatus, IC_LORA_SHEET_MAX_IMAGES,
+    DownloadSpec, EditorOp, ExtendInputs, ExtendParams, Generation, GenerationErrorCode, GenerationStatus, IC_LORA_SHEET_MAX_IMAGES,
     IcLoraCatalogItem, IcLoraListResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse, IcLoraRecipeInputs, IcLoraVideoRecipeParams, IcLoraSheetInputs, IcLoraSheetParams,
     ImageToVideoInputs, ImageToVideoParams,
     InputAssetRef, LoraRecipeInputs, LoraRecipeParams, LoraListResponse, LTXVideoGenerationResolutionSpec,
@@ -159,6 +159,35 @@ class AssistantRecipe(BaseModel):
     requires_hf_login: bool
 
 
+EditorCall = Callable[[EditorOp, dict[str, JsonValue]], Awaitable[dict[str, JsonValue]]]
+
+
+class StoryboardUndo:
+    """OSM: storyboard snapshots from before and after each assistant change, newest last, per project.
+    Shared by every chat, kept in memory: the storyboard has no undo of its own."""
+
+    LIMIT = 20
+
+    def __init__(self) -> None:
+        self._stacks: dict[str, list[tuple[dict[str, JsonValue], dict[str, JsonValue]]]] = {}
+
+    def push(self, project_id: str, before: dict[str, JsonValue], after: dict[str, JsonValue]) -> None:
+        stack = self._stacks.setdefault(project_id, [])
+        stack.append((before, after))
+        del stack[:-self.LIMIT]
+
+    def peek(self, project_id: str) -> tuple[dict[str, JsonValue], dict[str, JsonValue]] | None:
+        stack = self._stacks.get(project_id)
+        return stack[-1] if stack else None
+
+    def pop(self, project_id: str) -> int:
+        """Drop the newest step; returns how many are left."""
+        stack = self._stacks.get(project_id, [])
+        if stack:
+            stack.pop()
+        return len(stack)
+
+
 @dataclass
 class AssistantDeps:
     run: AssistantRun
@@ -183,6 +212,9 @@ class AssistantDeps:
     chat_generation_ids: Callable[[], set[str]] = lambda: set()
     # OSM: jobs one request may queue (the assistant window can change it).
     job_limit: int = ASSISTANT_LIMITS.jobs
+    # OSM: runs a video editor command in the app window (the storyboard tools). None: no window.
+    editor: EditorCall | None = None
+    storyboard_undo: StoryboardUndo = field(default_factory=StoryboardUndo)
 
 
 tools = FunctionToolset[AssistantDeps](max_retries=2, sequential=True)
@@ -232,6 +264,12 @@ async def execute_tool(ctx: RunContext[AssistantDeps], *, call: ToolCallPart, to
         "extract_frame": "Extracting a frame", "run_ingredients": "Queueing an Ingredients video",
         "list_image_models": "Checking image models", "generate_image": "Queueing an image",
         "list_comfyui_video_models": "Checking ComfyUI video models", "generate_comfyui_video": "Queueing a ComfyUI video",
+        "list_projects": "Reading your projects", "get_project": "Reading the storyboard",
+        "put_in_scene": "Adding to scene", "set_scene_start_frame": "Setting a start frame",
+        "add_scene": "Adding a scene", "update_scene": "Updating a scene", "set_scene_version": "Choosing a version",
+        "generate_scene": "Queueing a scene", "storyboard_to_timeline": "Building the timeline",
+        "delete_scene": "Deleting a scene", "undo_storyboard_change": "Undoing a storyboard change",
+        "place_clip": "Placing a clip", "delete_clips": "Deleting clips", "undo_timeline_edit": "Undoing a timeline edit",
     }
     ctx.deps.progress(labels.get(call.tool_name, "Working"))
     worker = asyncio.ensure_future(handler(args))

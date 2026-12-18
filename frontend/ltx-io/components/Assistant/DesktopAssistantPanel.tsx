@@ -25,6 +25,9 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { z } from "zod";
+import type { components } from "@/generated/backend-openapi";
+
+type AssistantWorkspace = components["schemas"]["AssistantWorkspace"];
 
 import {
   MAX_ASSISTANT_ATTACHMENTS,
@@ -110,6 +113,7 @@ export function DesktopAssistantPanel({
   onDock,
   headerLeading,
   headerActions,
+  workspace = null,
 }: {
   open: boolean;
   onClose?: () => void;
@@ -120,6 +124,8 @@ export function DesktopAssistantPanel({
   /** Full page only, before the title (the shell's Back and Forward buttons). */
   headerLeading?: ReactNode;
   headerActions?: ReactNode;
+  /** OSM: the project open beside the panel, sent with each message. */
+  workspace?: AssistantWorkspace | null;
 }) {
   const assistantChoice = useAssistantChoice(open);
   const { openSettings } = assistantChoice;
@@ -321,6 +327,7 @@ export function DesktopAssistantPanel({
         text,
         asset_ids: attachmentIds,
         provider: chosen.provider,
+        ...(workspace ? { workspace } : {}),
         // OSM: the server provider always uses the model set in Settings.
         model:
           chosen.provider === "local"

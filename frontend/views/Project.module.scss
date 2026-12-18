@@ -135,3 +135,10 @@
   background-color: var(--semantic-bg-brand-primary-enabled);
   transition: width 150ms ease;
 }
+
+// OSM: the assistant button, at the right end of the tab bar.
+.actionsSlot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
