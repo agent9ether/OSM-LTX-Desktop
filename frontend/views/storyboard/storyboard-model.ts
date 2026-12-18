@@ -205,6 +205,33 @@ export function attachVersion(
 ): Project {
   const scene = findScene(project, sceneId)
   if (scene.pendingGenerationId !== generationId) return project
+  return withNewVersion(project, scene, take, duration, (count) => `Version ${count} generated`, {
+    pendingGenerationId: null,
+    lastError: null,
+    status: scene.status === 'regenerate' ? 'draft' : scene.status,
+  })
+}
+
+/**
+ * OSM: a video made elsewhere (uploaded, or picked by the assistant) becomes the scene's newest,
+ * current version; earlier versions are kept. A file the scene already has as a version is not added
+ * twice. Refused while the scene is generating, so the finished job does not land on top of it.
+ */
+export function addVideoVersion(project: Project, sceneId: string, take: AssetTake, duration: number, event: string): Project {
+  const scene = findScene(project, sceneId)
+  if (scene.pendingGenerationId) throw new StoryboardError(`Wait for '${scene.title}' to finish generating before adding a video.`)
+  if (sceneVersions(project, scene).some((version) => version.take.path === take.path)) return project
+  return withNewVersion(project, scene, take, duration, (count) => `${event} as version ${count}`, {})
+}
+
+function withNewVersion(
+  project: Project,
+  scene: Scene,
+  take: AssetTake,
+  duration: number,
+  event: (versionCount: number) => string,
+  sceneChanges: Partial<Scene>,
+): Project {
   const existing = sceneAsset(project, scene)
   let assets: Asset[]
   let assetId: string
@@ -243,13 +270,11 @@ export function attachVersion(
     assets = [asset, ...project.assets]
   }
   const versionCount = assets.find((asset) => asset.id === assetId)?.takes?.length ?? 1
-  const scenes = project.scenes.map((candidate) => candidate.id !== sceneId ? candidate : withEvent({
+  const scenes = project.scenes.map((candidate) => candidate.id !== scene.id ? candidate : withEvent({
     ...candidate,
+    ...sceneChanges,
     assetId,
-    pendingGenerationId: null,
-    lastError: null,
-    status: candidate.status === 'regenerate' ? 'draft' as const : candidate.status,
-  }, `Version ${versionCount} generated`))
+  }, event(versionCount)))
   return touched(project, scenes, assets)
 }
 

@@ -1501,6 +1501,16 @@
             "minLength": 1,
             "title": "Text",
             "type": "string"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1762,6 +1772,16 @@
             "minLength": 1,
             "title": "Text",
             "type": "string"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1813,6 +1833,41 @@
           "run_id"
         ],
         "title": "AssistantTurnResponse",
+        "type": "object"
+      },
+      "AssistantWorkspace": {
+        "additionalProperties": false,
+        "description": "OSM: the project the user has open in the window, so \"this storyboard\" needs no lookup.",
+        "properties": {
+          "project_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "maxLength": 200,
+            "title": "Project Name",
+            "type": "string"
+          },
+          "tab": {
+            "enum": [
+              "storyboard",
+              "ingredients",
+              "review",
+              "gen-space",
+              "video-editor"
+            ],
+            "title": "Tab",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "tab"
+        ],
+        "title": "AssistantWorkspace",
         "type": "object"
       },
       "AudioAssetMetadata": {
@@ -5364,7 +5419,10 @@
               "set_version_verdict",
               "set_scene_transition",
               "set_storyboard_settings",
-              "swap_scene_character"
+              "swap_scene_character",
+              "delete_scene",
+              "storyboard_snapshot",
+              "restore_storyboard"
             ],
             "title": "Op",
             "type": "string"
@@ -5492,7 +5550,10 @@
               "set_version_verdict",
               "set_scene_transition",
               "set_storyboard_settings",
-              "swap_scene_character"
+              "swap_scene_character",
+              "delete_scene",
+              "storyboard_snapshot",
+              "restore_storyboard"
             ],
             "title": "Op",
             "type": "string"

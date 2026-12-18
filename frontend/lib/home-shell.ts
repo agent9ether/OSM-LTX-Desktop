@@ -230,6 +230,17 @@ export function isProjectEditorPath(pathname: string): boolean {
   return matchPath({ path: paths.project, end: true }, pathname) != null;
 }
 
+/**
+ * OSM: where the assistant can open. Not in Settings, nor on the projects list; inside a project
+ * (Storyboard, Timeline and the other tabs) it docks beside the work.
+ */
+export function assistantAvailableAt(pathname: string): boolean {
+  const entry = matchHomeShellEntry(pathname)
+  if (entry?.id === "settings") return false
+  if (entry?.id === "projects") return isProjectEditorPath(pathname)
+  return true
+}
+
 /** True when DesktopHomeLayout should show the unsupported notice. */
 export function homeLayoutOutletBlocked(pathname: string, localViable: boolean): boolean {
   if (localViable) return false;

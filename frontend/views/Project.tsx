@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Sparkles, Film, LayoutGrid, Layers, ClipboardCheck } from 'lucide-react'
+import { Sparkles, Film, LayoutGrid, Layers, ClipboardCheck, MessageSquare } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router'
+import { Button } from '@ds/Button/Button'
 import { Text } from '@ds/Text/Text'
+import { Tooltip } from '@ds/Tooltip/Tooltip'
+import { useAssistantDock } from '../components/home/assistant-dock'
 // eslint-disable-next-line no-restricted-imports
 import { useQuickSearch } from '@/ltx-io/components/QuickSearch/QuickSearchContext'
 import { useProjects } from '../contexts/ProjectContext'
@@ -21,6 +24,7 @@ import {
 import styles from './Project.module.scss'
 
 export function Project() {
+  const assistantDock = useAssistantDock()
   const { projectId } = useParams()
   const { open: openQuickSearch } = useQuickSearch()
   const {
@@ -176,7 +180,24 @@ export function Project() {
           ))}
         </div>
 
-        <div className={styles.titleSlot} />
+        <div className={`${styles.titleSlot} ${styles.actionsSlot}`}>
+          {assistantDock ? (
+            <Tooltip content="Video assistant">
+              <Button
+                appearance="neutral"
+                hierarchy="plain"
+                size="md"
+                isIconOnly
+                isActive={assistantDock.open}
+                leftIcon={<MessageSquare size={20} />}
+                aria-label="Video assistant"
+                aria-expanded={assistantDock.open}
+                onClick={assistantDock.toggle}
+                className="window-no-drag"
+              />
+            </Tooltip>
+          ) : null}
+        </div>
       </header>
 
       {currentTab === 'gen-space' && (
