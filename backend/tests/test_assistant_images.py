@@ -305,3 +305,19 @@ def test_flux3_klein_and_qwen_image_21_are_listed_and_take_references(client, te
     spec = last_generation(response, client)["spec"]
     assert spec["params"]["family"] == "qwen-image-21"
     assert spec["inputs"]["references"] == [{"assetId": face}]
+
+
+
+# OSM fast 7
+def test_the_assistant_uses_qwen_image_21_fast_mode_and_the_list_says_it_is_there(client, test_state, setup_agent, comfy):
+    """Bug: the assistant runs Qwen Image 2.1 at 35 steps when its Turbo LoRA is installed, or does not list fast mode."""
+    provider, _ = setup_agent
+    qwen21 = "qwen-image-2.1-step90000-Q8_0.gguf"
+    comfy.folders = {**comfy.folders, "unet_gguf": (*comfy.folders["unet_gguf"], qwen21),
+                     "loras": (*comfy.folders["loras"], "chatrlabs-omni-turbo-8step-fp32.safetensors")}
+    models = by_model(catalog(client, provider, test_state))
+    assert (models[qwen21]["fast_available"], models[qwen21]["fast_steps"]) == (True, 8)
+    assert models[KLEIN]["fast_available"] is False
+
+    _, response = run(client, provider, image_call({"model": qwen21}))
+    assert last_generation(response, client)["spec"]["params"]["fast"] is True

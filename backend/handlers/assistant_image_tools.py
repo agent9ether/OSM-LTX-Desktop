@@ -43,6 +43,9 @@ class AssistantImageModel(BaseModel):
     max_loras: int
     text_encoders: list[str]
     default_text_encoder: str | None
+    # OSM: fast mode (a speed LoRA) is installed for this model: fast_steps at cfg 1.
+    fast_available: bool = False
+    fast_steps: int | None = None
 
 
 class AssistantImageCatalog(BaseModel):
@@ -75,6 +78,7 @@ def _comfy_entry(model: ComfyImageModelEntry, family: ComfyImageFamilyDefaults) 
         uses_negative_prompt=family.usesNegativePrompt, reference_images=family.referenceImages,
         lora_list="comfyui_loras", max_loras=COMFY_IMAGE_MAX_LORAS,
         text_encoders=family.textEncoders, default_text_encoder=family.textEncoder,
+        fast_available=family.fastAvailable, fast_steps=family.fastSteps,
     )
 
 
@@ -111,6 +115,8 @@ class AssistantImageParams(BaseModel):
     loras: list[ImageLoraChoice] = Field(default_factory=lambda: list[ImageLoraChoice](),
                                          description="Names from the model's lora_list, with strengths.")
     text_encoder: str | None = Field(default=None, description="One of the model's text_encoders. Omit for its default.")
+    fast: bool = Field(default=True, description="Use fast mode where the model has fast_available (steps and cfg then follow it). "
+                       "Set false only when the user asks for the slower full-step render.")
 
 
 def check_loras(loras: list[ImageLoraChoice], available: list[str], limit: int) -> None:
@@ -207,7 +213,7 @@ def generate_image(
         "family": model.family, "source": model.source, "textEncoder": params.text_encoder, "loras": params.loras,
         "width": params.width or family.width, "height": params.height or family.height,
         "steps": params.steps or family.steps, "cfg": family.cfg if params.cfg is None else params.cfg,
-        "seed": params.seed,
+        "seed": params.seed, "fast": params.fast,
     })
     request = CreateComfyImageRequest(params=comfy_params, inputs=ComfyImageInputs(references=references))
     return submit_job(deps, job_number, deps.generations.create_comfy_image, request)

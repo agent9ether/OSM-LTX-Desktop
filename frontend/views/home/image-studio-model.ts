@@ -73,3 +73,12 @@ export function imageFailureText(status: 'failed' | 'cancelled', reason: string 
   if (status === 'cancelled') return 'Cancelled.'
   return reason ? `Failed: ${reason}` : 'Failed. Check that ComfyUI is running, then try again.'
 }
+
+/** OSM: what a ComfyUI image runs with. Fast mode (a speed LoRA, e.g. Qwen Image 2.1 Turbo) sets its own
+ * steps at cfg 1, only when the family has it installed; otherwise the typed steps and cfg. */
+export function imageSampling(
+  defaults: FamilyDefaults | null, fast: boolean, steps: number, cfg: number,
+): { fast: boolean; steps: number; cfg: number } {
+  if (fast && defaults?.fastAvailable && defaults.fastSteps) return { fast: true, steps: defaults.fastSteps, cfg: 1 }
+  return { fast: false, steps, cfg }
+}

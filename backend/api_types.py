@@ -2881,6 +2881,9 @@ class ComfyImageParams(BaseModel):
     steps: int = Field(default=4, ge=1, le=100)
     cfg: float = Field(default=1.0, ge=0.0, le=30.0)
     seed: int | None = Field(default=None, ge=0, le=COMFY_IMAGE_MAX_SEED)
+    # OSM: run the family's speed LoRA (Qwen Image 2.1 Turbo) when ComfyUI has it; steps and cfg then
+    # follow the LoRA. Other families ignore it.
+    fast: bool = True
 
 
 class ComfyImageInputs(BaseModel):
@@ -2919,6 +2922,9 @@ class ComfyImageFamilyDefaults(BaseModel):
     textEncoders: list[str]
     usesNegativePrompt: bool
     referenceImages: Literal["none", "optional", "required"]
+    # OSM: the speed LoRA is installed, so "fast" runs fastSteps at cfg 1.
+    fastAvailable: bool = False
+    fastSteps: int | None = None
 
 
 class ImageStudioCatalogResponse(BaseModel):

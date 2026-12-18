@@ -101,7 +101,7 @@ class ImageStudioHandler:
             comfyuiUrl=url,
             comfyuiReachable=True,
             models=catalog_models(lists),
-            families=family_defaults(encoders),
+            families=family_defaults(encoders, loras),
             comfyLoras=image_loras(loras),
             zImageLoras=z_loras,
             zImageLorasDir=z_dir,
