@@ -1996,6 +1996,22 @@
             "title": "Family",
             "type": "string"
           },
+          "fastAvailable": {
+            "default": false,
+            "title": "Fastavailable",
+            "type": "boolean"
+          },
+          "fastSteps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faststeps"
+          },
           "height": {
             "title": "Height",
             "type": "integer"
@@ -2138,6 +2154,11 @@
             ],
             "title": "Family",
             "type": "string"
+          },
+          "fast": {
+            "default": true,
+            "title": "Fast",
+            "type": "boolean"
           },
           "height": {
             "default": 1024,

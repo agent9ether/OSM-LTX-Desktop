@@ -2929,6 +2929,13 @@ export interface components {
              * @enum {string}
              */
             family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit" | "flux3-klein" | "qwen-image-21";
+            /**
+             * Fastavailable
+             * @default false
+             */
+            fastAvailable: boolean;
+            /** Faststeps */
+            fastSteps?: number | null;
             /** Height */
             height: number;
             /** Label */
@@ -2983,6 +2990,11 @@ export interface components {
              * @enum {string}
              */
             family: "flux2-klein" | "z-image" | "sd15" | "sdxl" | "qwen-image-edit" | "flux3-klein" | "qwen-image-21";
+            /**
+             * Fast
+             * @default true
+             */
+            fast: boolean;
             /**
              * Height
              * @default 1024

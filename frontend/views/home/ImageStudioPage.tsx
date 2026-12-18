@@ -24,6 +24,7 @@ import {
   batchSeeds,
   formError,
   imageFailureText,
+  imageSampling,
   parseSeed,
   sizeForAspect,
   snapSide,
@@ -69,6 +70,8 @@ export function ImageStudioScreen() {
   const [longSide, setLongSide] = useState(1024)
   const [steps, setSteps] = useState(4)
   const [cfg, setCfg] = useState(1)
+  // OSM: run the model's speed LoRA when it has one (Qwen Image 2.1 Turbo).
+  const [fast, setFast] = useState(true)
   const [seedText, setSeedText] = useState('')
   const [count, setCount] = useState(1)
   const [jobs, setJobs] = useState<Job[]>([])
@@ -96,7 +99,8 @@ export function ImageStudioScreen() {
   const loraChoices = isZImage ? catalog?.zImageLoras ?? [] : catalog?.comfyLoras ?? []
   const maxLoras = isZImage ? Z_IMAGE_MAX_LORAS : COMFY_MAX_LORAS
   const referenceRule = family?.referenceImages ?? 'none'
-  const showNegative = family !== null && (family.usesNegativePrompt || cfg > 1)
+  const sampling = imageSampling(family, fast, steps, cfg)
+  const showNegative = family !== null && (family.usesNegativePrompt || sampling.cfg > 1)
   const size = sizeForAspect(aspect, longSide)
 
   // A new model starts from its family's settings; LoRAs of another loader do not carry over.
@@ -148,8 +152,9 @@ export function ImageStudioScreen() {
                 loras,
                 width: size.width,
                 height: size.height,
-                steps,
-                cfg,
+                steps: sampling.steps,
+                cfg: sampling.cfg,
+                fast: sampling.fast,
                 seed,
               },
               inputs: { references: referenceIds.map((assetId) => ({ assetId })) },
@@ -261,11 +266,16 @@ export function ImageStudioScreen() {
           {!isZImage ? (
             <>
               <label className={styles.small}>Steps
-                <input className={styles.input} type="number" min={1} max={100} value={steps} onChange={(e) => setSteps(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
+                <input className={styles.input} type="number" min={1} max={100} value={sampling.steps} disabled={sampling.fast} onChange={(e) => setSteps(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
               </label>
               <label className={styles.small}>CFG
-                <input className={styles.input} type="number" min={0} max={30} step={0.5} value={cfg} onChange={(e) => setCfg(Math.max(0, Math.min(30, Number(e.target.value) || 0)))} />
+                <input className={styles.input} type="number" min={0} max={30} step={0.5} value={sampling.cfg} disabled={sampling.fast} onChange={(e) => setCfg(Math.max(0, Math.min(30, Number(e.target.value) || 0)))} />
               </label>
+              {family?.fastAvailable ? (
+                <label className={styles.check}>
+                  <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} /> Fast ({family.fastSteps} steps, Turbo LoRA)
+                </label>
+              ) : null}
             </>
           ) : null}
           <label className={styles.small}>Seed (blank = random)

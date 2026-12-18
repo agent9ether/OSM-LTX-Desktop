@@ -65,6 +65,10 @@ _NOT_IMAGE = re.compile(
     r"wan|ltx|minimax|h3|hunyuan|infinite|acestep|ace_|sam\d|sam_|animate|vace|s2v|i2v|t2v|ti2v|video",
     re.IGNORECASE,
 )
+# OSM: speed LoRAs (chatrlabs Qwen Image 2.1 Turbo): fast mode applies them, so they are not offered as styles.
+_SPEED_LORA = re.compile(r"omni[-_]turbo|turbo[-_]\d+step", re.IGNORECASE)
+# OSM: the family's speed LoRA, matched by name, and the steps it is made for.
+FAST_LORAS: Mapping[ComfyImageFamily, tuple[str, int]] = {"qwen-image-21": ("omni-turbo-8step", 8)}
 # LoRAs named for a video model. The rest are offered for any image model.
 _VIDEO_LORA = re.compile(r"wan|ltx|minimax|h3|lightx2v|solarrenderer|pika|animate|i2v|t2v|hunyuan", re.IGNORECASE)
 
@@ -132,10 +136,16 @@ def catalog_models(lists: Mapping[ComfyImageModelSource, Sequence[str]]) -> list
 
 
 def image_loras(names: Sequence[str]) -> list[str]:
-    return sorted((n for n in names if not _VIDEO_LORA.search(n)), key=str.lower)
+    return sorted((n for n in names if not _VIDEO_LORA.search(n) and not _SPEED_LORA.search(n)), key=str.lower)
 
 
-def family_defaults(text_encoders: Sequence[str]) -> list[ComfyImageFamilyDefaults]:
+def speed_lora(family: ComfyImageFamily, loras: Sequence[str]) -> str | None:
+    """OSM: the family's speed LoRA when ComfyUI has it."""
+    fast = FAST_LORAS.get(family)
+    return None if fast is None else next((name for name in loras if fast[0] in name.lower()), None)
+
+
+def family_defaults(text_encoders: Sequence[str], loras: Sequence[str] = ()) -> list[ComfyImageFamilyDefaults]:
     """Each family's starting settings and the text encoders ComfyUI has for it."""
     encoders = sorted(set(text_encoders), key=str.lower)
     out: list[ComfyImageFamilyDefaults] = []
@@ -152,6 +162,8 @@ def family_defaults(text_encoders: Sequence[str]) -> list[ComfyImageFamilyDefaul
                 textEncoders=encoders if info.default_encoder is not None else [],
                 usesNegativePrompt=info.uses_negative,
                 referenceImages=info.references,  # pyright: ignore[reportArgumentType]
+                fastAvailable=speed_lora(family, loras) is not None,
+                fastSteps=FAST_LORAS[family][1] if family in FAST_LORAS else None,
             )
         )
     return out
@@ -324,22 +336,28 @@ def _flux3_klein(b: _Builder, params: ComfyImageParams, references: Sequence[str
     return b.add("VAEDecode", samples=samples, vae=vae)
 
 
-def _qwen_image_21(b: _Builder, params: ComfyImageParams, references: Sequence[str], seed: int) -> list[object]:
-    """OSM: Qwen Image 2.1. Its encoder node reads the references and splices their latents in."""
-    model = _model_loras(b, _load_unet(b, params), params)
+def _qwen_image_21(b: _Builder, params: ComfyImageParams, references: Sequence[str], seed: int, turbo: str | None) -> list[object]:
+    """OSM: Qwen Image 2.1. Its encoder node reads the references and splices their latents in. With
+    `turbo` (fast mode) the 8-step Turbo LoRA runs at strength 1, 8 steps, cfg 1 with euler, as its card says."""
+    model = _load_unet(b, params)
+    if turbo is not None:
+        model = b.add("LoraLoaderModelOnly", model=model, lora_name=turbo, strength_model=1.0)
+    model = _model_loras(b, model, params)
+    steps, cfg, sampler = (FAST_LORAS["qwen-image-21"][1], 1.0, "euler") if turbo else (params.steps, params.cfg, "er_sde")
     clip = _load_encoder(b, params.textEncoder or QWEN21_TEXT_ENCODER, "qwen_image")
     vae = b.add("VAELoader", vae_name=QWEN21_VAE)
     images = {f"images.image_{index}": b.add("LoadImage", image=name) for index, name in enumerate(references, start=1)}
     encode = b.add("TextEncodeQwenImage21", clip=clip, prompt=params.prompt, negative_prompt=params.negativePrompt,
                    vae=vae, resolution=1024, **images)
     empty = b.add("EmptyLatentImage", width=params.width, height=params.height, batch_size=1)
-    samples = b.add("KSampler", model=model, seed=seed, steps=params.steps, cfg=params.cfg, sampler_name="er_sde",
+    samples = b.add("KSampler", model=model, seed=seed, steps=steps, cfg=cfg, sampler_name=sampler,
                     scheduler="simple", positive=encode, negative=_out(encode, 1), latent_image=empty, denoise=1.0)
     return b.add("VAEDecode", samples=samples, vae=vae)
 
 
-def plan_graph(params: ComfyImageParams, references: Sequence[str], seed: int) -> Graph:
-    """The ComfyUI API workflow for one image. ``references`` are names ComfyUI's LoadImage takes."""
+def plan_graph(params: ComfyImageParams, references: Sequence[str], seed: int, loras: Sequence[str] = ()) -> Graph:
+    """The ComfyUI API workflow for one image. ``references`` are names ComfyUI's LoadImage takes;
+    ``loras`` are ComfyUI's LoRA files (for the family's speed LoRA in fast mode)."""
     if params.family in ("sd15", "sdxl") and params.source != "checkpoints":
         raise CapabilityFailedError("SD 1.5 and SDXL models load as checkpoints.", code=COMFYUI_FAILED)
     if params.family not in ("sd15", "sdxl") and params.source == "checkpoints":
@@ -354,7 +372,7 @@ def plan_graph(params: ComfyImageParams, references: Sequence[str], seed: int) -
     elif params.family == "flux3-klein":
         image = _flux3_klein(b, params, references, seed)
     elif params.family == "qwen-image-21":
-        image = _qwen_image_21(b, params, references, seed)
+        image = _qwen_image_21(b, params, references, seed, speed_lora(params.family, loras) if params.fast else None)
     else:
         image = _checkpoint(b, params, seed)
     b.add("SaveImage", images=image, filename_prefix=OUTPUT_PREFIX)
@@ -426,9 +444,10 @@ class ComfyImageExecutor:
         session.set_progress("preparing", 1)
         try:
             references = [client.upload_image(base_url, path) for path in reference_paths]
+            loras = client.list_models(base_url, "loras") if params.fast and params.family in FAST_LORAS else ()
         except ComfyUIError as exc:
             raise CapabilityFailedError(str(exc), code=COMFYUI_UNAVAILABLE) from exc
-        graph = plan_graph(params, references, self._pick_seed(params.seed))
+        graph = plan_graph(params, references, self._pick_seed(params.seed), loras)
         session.raise_if_cancelled()
         # ComfyUI shares the GPUs with OSM, so OSM lets go of its resident model first.
         self._free_gpu()

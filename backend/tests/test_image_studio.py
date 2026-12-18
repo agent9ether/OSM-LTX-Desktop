@@ -13,7 +13,7 @@ from handlers.image_studio_handler import IMAGE_LORAS_DIRNAME, resolve_z_image_l
 from inference.errors import CapabilityFailedError
 from inference.interrupt import GenerationCancelledError
 from services.comfyui.comfyui_client import ComfyRun, ComfyUIError
-from services.features.image.comfy_image import ComfyImageExecutor, Graph, family_of, plan_graph
+from services.features.image.comfy_image import ComfyImageExecutor, Graph, family_defaults, family_of, image_loras, plan_graph
 from services.features.image.text_to_image import IMAGE_OUTPUT_PLAN
 from services.generation_queue.types import OutputAllocation
 from services.records import GenerationRecord
@@ -331,13 +331,13 @@ class _Run:
             clock=clock,
         )
 
-    def execute(self, session: FakeJobSession) -> None:
+    def execute(self, session: FakeJobSession, spec: dict[str, object] | None = None) -> None:
         record = GenerationRecord(
             id="img-1",
             feature="comfy-image",
             contract_version=1,
             status="running",
-            spec=_body([]),  # pyright: ignore[reportArgumentType]
+            spec=spec or _body([]),  # pyright: ignore[reportArgumentType]
             created_at=0,
             queued_at=0,
             attempt_count=1,
@@ -466,3 +466,62 @@ def test_a_job_without_loras_runs_with_none_after_a_job_with_one(
     assert pipeline.loras == ((str(lora.resolve()), 0.8),)
     run()
     assert pipeline.loras == ()
+
+
+# --- OSM: Qwen Image 2.1 fast mode (chatrlabs 8-step Turbo LoRA) --------------------------------
+
+TURBO = "chatrlabs-omni-turbo-8step-fp32.safetensors"
+
+
+def _model_loras(graph: Graph, sampler: str) -> list[tuple[object, object]]:
+    return [(_input(graph, n, "lora_name"), _input(graph, n, "strength_model"))
+            for n in reversed(_chain(graph, sampler, "model", "LoraLoaderModelOnly"))]
+
+
+# OSM fast 1
+def test_qwen_image_21_fast_runs_the_turbo_lora_at_8_steps_cfg_1_with_euler() -> None:
+    style = ImageLoraChoice(name="style.safetensors", strength=0.7)
+    graph = plan_graph(_qwen21(fast=True, loras=[style]), [], seed=5, loras=[TURBO, "style.safetensors"])
+    sampler = _nodes(graph, "KSampler")[0]
+    assert (TURBO, 1.0) in _model_loras(graph, sampler)
+    assert ("style.safetensors", 0.7) in _model_loras(graph, sampler)
+    assert (_input(graph, sampler, "steps"), _input(graph, sampler, "cfg"), _input(graph, sampler, "sampler_name")) == (8, 1.0, "euler")
+
+
+def test_a_qwen_image_21_job_finds_the_turbo_lora_in_comfyui(test_state, tmp_path: Path) -> None:
+    """Fast 1, through the job: OSM must read ComfyUI's LoRA list to find the Turbo LoRA."""
+    fake = FakeComfyUIClient()
+    fake.folders = {"loras": (TURBO, "style.safetensors")}
+    spec = _body([], model="qwen-image-2.1-step90000-Q8_0.gguf", family="qwen-image-21", source="unet_gguf", steps=35, cfg=5.0, fast=True)
+    _Run(test_state, tmp_path, fake).execute(FakeJobSession(), spec)
+    graph = fake.submitted[0]
+    assert any(node["inputs"].get("lora_name") == TURBO for node in graph.values())  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+
+
+# OSM fast 2
+@pytest.mark.parametrize(("fast", "installed"), [(False, [TURBO]), (True, [])])
+def test_qwen_image_21_without_fast_or_without_the_lora_runs_35_steps_and_no_turbo(fast: bool, installed: list[str]) -> None:
+    graph = plan_graph(_qwen21(fast=fast), [], seed=5, loras=installed)
+    sampler = _nodes(graph, "KSampler")[0]
+    assert all(name != TURBO for name, _ in _model_loras(graph, sampler))
+    assert (_input(graph, sampler, "steps"), _input(graph, sampler, "cfg"), _input(graph, sampler, "sampler_name")) == (35, 5.0, "er_sde")
+
+
+# OSM fast 3
+def test_the_turbo_lora_is_not_offered_as_a_style_lora() -> None:
+    assert image_loras([TURBO, "klein_style.safetensors"]) == ["klein_style.safetensors"]
+
+
+# OSM fast 4
+@pytest.mark.parametrize("installed", [[TURBO], []])
+def test_fast_is_offered_for_qwen_image_21_only_when_the_turbo_lora_is_installed(installed: list[str]) -> None:
+    fast = {f.family: (f.fastAvailable, f.fastSteps) for f in family_defaults([], installed)}
+    assert fast["qwen-image-21"] == ((True, 8) if installed else (False, 8))
+    assert not any(available for family, (available, _) in fast.items() if family != "qwen-image-21")
+
+
+# OSM fast 5
+def test_fast_does_not_change_another_models_job() -> None:
+    graph = plan_graph(_params(fast=True), [], seed=5, loras=[TURBO])
+    assert all(_input(graph, n, "lora_name") != TURBO for n in _nodes(graph, "LoraLoaderModelOnly"))
+    assert _nodes(graph, "Flux2Scheduler") and _input(graph, _nodes(graph, "Flux2Scheduler")[0], "steps") == 4
