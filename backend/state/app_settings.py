@@ -160,6 +160,14 @@ class AppSettings(SettingsBaseModel):
     # Gemini only: a written reply ends the run without waiting for its jobs, so the next
     # message starts at once. Off by default; no closing message when the jobs finish.
     assistant_parallel_gemini: bool = False
+    # OSM: limits set in the assistant window. None: the provider's default.
+    assistant_reply_tokens: int | None = None
+    assistant_history_kb: int | None = None
+    assistant_model_requests: int | None = None
+    assistant_tool_calls: int | None = None
+    assistant_jobs: int | None = None
+    # OSM: summarize a long chat on its own before a turn once it nears its history limit.
+    assistant_auto_compact: bool = False
     seed_locked: bool = False
     locked_seed: int = 42
     models_dir: str = ""

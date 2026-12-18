@@ -34,6 +34,11 @@ def interrupted_history(history: list[ModelMessage], failed: tuple[str, str] | N
     ])]
 
 
+def turn_starts(history: list[ModelMessage]) -> list[int]:
+    """OSM: where each user turn starts in the history."""
+    return _scan_history(history)[0]
+
+
 def _scan_history(history: list[ModelMessage]) -> tuple[list[int], dict[str, ToolCallPart]]:
     starts = [0]
     pending: dict[str, ToolCallPart] = {}

@@ -162,6 +162,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/{conversation_id}/compact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compact Conversation
+         * @description OSM: summarize a long chat and continue from the summary and its latest exchange.
+         */
+        post: operations["compact_conversation_api_assistant_conversations__conversation_id__compact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/conversations/{conversation_id}/queue": {
         parameters: {
             query?: never;
@@ -208,6 +228,27 @@ export interface paths {
         post?: never;
         /** Remove Queued Message */
         delete: operations["remove_queued_message_api_assistant_conversations__conversation_id__queue__item_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant Limits
+         * @description OSM: the assistant window's limits: in effect, defaults and the user's changes.
+         */
+        get: operations["assistant_limits_api_assistant_limits_get"];
+        /** Set Assistant Limits */
+        put: operations["set_assistant_limits_api_assistant_limits_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2371,18 +2412,30 @@ export interface components {
             activityDashboardSelections?: components["schemas"]["DashboardSelectionPatch"] | null;
             /** Advancedcontrols */
             advancedControls?: boolean | null;
+            /** Assistantautocompact */
+            assistantAutoCompact?: boolean | null;
+            /** Assistanthistorykb */
+            assistantHistoryKb?: number | null;
+            /** Assistantjobs */
+            assistantJobs?: number | null;
             /** Assistantlocalmodel */
             assistantLocalModel?: "qwen3.5:9b" | null;
+            /** Assistantmodelrequests */
+            assistantModelRequests?: number | null;
             /** Assistantparallelgemini */
             assistantParallelGemini?: boolean | null;
             /** Assistantprovider */
             assistantProvider?: ("gemini" | "local" | "server") | null;
+            /** Assistantreplytokens */
+            assistantReplyTokens?: number | null;
             /** Assistantserverapikey */
             assistantServerApiKey?: string | null;
             /** Assistantservermodel */
             assistantServerModel?: string | null;
             /** Assistantserverurl */
             assistantServerUrl?: string | null;
+            /** Assistanttoolcalls */
+            assistantToolCalls?: number | null;
             /** Budgetmode */
             budgetMode?: ("brave" | "cautious") | null;
             /** Comfyuirelease */
@@ -2511,6 +2564,18 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /**
+         * AssistantCompactResponse
+         * @description OSM: the summary a chat was compacted to, and its history size before and after (bytes).
+         */
+        AssistantCompactResponse: {
+            /** After Bytes */
+            after_bytes: number;
+            /** Before Bytes */
+            before_bytes: number;
+            /** Summary */
+            summary: string;
+        };
         /** AssistantConversation */
         AssistantConversation: {
             /** Conversation Id */
@@ -2550,6 +2615,74 @@ export interface components {
              * @default false
              */
             running: boolean;
+        };
+        /** AssistantLimitOverrides */
+        AssistantLimitOverrides: {
+            /** History Kb */
+            history_kb?: number | null;
+            /** Jobs */
+            jobs?: number | null;
+            /** Model Requests */
+            model_requests?: number | null;
+            /** Reply Tokens */
+            reply_tokens?: number | null;
+            /** Tool Calls */
+            tool_calls?: number | null;
+        };
+        /**
+         * AssistantLimitValues
+         * @description OSM: the assistant's limits for one provider. history_kb is in thousands of bytes.
+         */
+        AssistantLimitValues: {
+            /** History Kb */
+            history_kb: number;
+            /** Jobs */
+            jobs: number;
+            /** Model Requests */
+            model_requests: number;
+            /** Reply Tokens */
+            reply_tokens: number;
+            /** Tool Calls */
+            tool_calls: number;
+        };
+        /**
+         * AssistantLimitsRequest
+         * @description OSM: limits from the assistant window. None (or left out) uses the provider's default.
+         */
+        AssistantLimitsRequest: {
+            /**
+             * Auto Compact
+             * @default false
+             */
+            auto_compact: boolean;
+            /** History Kb */
+            history_kb?: number | null;
+            /** Jobs */
+            jobs?: number | null;
+            /** Model Requests */
+            model_requests?: number | null;
+            /** Reply Tokens */
+            reply_tokens?: number | null;
+            /** Tool Calls */
+            tool_calls?: number | null;
+        };
+        /**
+         * AssistantLimitsResponse
+         * @description OSM: the limits in effect for the selected assistant, its defaults and the user's changes.
+         */
+        AssistantLimitsResponse: {
+            /** Auto Compact */
+            auto_compact: boolean;
+            defaults: components["schemas"]["AssistantLimitValues"];
+            effective: components["schemas"]["AssistantLimitValues"];
+            overrides: components["schemas"]["AssistantLimitOverrides"];
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "gemini" | "local" | "server";
+            /** Server Context Tokens */
+            server_context_tokens?: number | null;
         };
         /** AssistantModelDownloadProgress */
         AssistantModelDownloadProgress: {
@@ -8287,6 +8420,46 @@ export interface operations {
             };
         };
     };
+    compact_conversation_api_assistant_conversations__conversation_id__compact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCompactResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
     enqueue_message_api_assistant_conversations__conversation_id__queue_post: {
         parameters: {
             query?: never;
@@ -8390,6 +8563,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantConversation"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    assistant_limits_api_assistant_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantLimitsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    set_assistant_limits_api_assistant_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantLimitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantLimitsResponse"];
                 };
             };
             /** @description Client Error */

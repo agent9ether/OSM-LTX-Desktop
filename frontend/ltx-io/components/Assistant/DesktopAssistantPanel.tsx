@@ -17,6 +17,7 @@ import {
   PanelRight,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Square,
   X,
 } from "lucide-react";
@@ -64,6 +65,7 @@ import { ResultFrame } from "@/ltx-io/screens/Feature/results/ResultFrame";
 import { AssistantAssetPreview } from "./AssistantAssetPreview";
 import { AssistantAttachmentList, AssistantAttachments } from "./AssistantAttachments";
 import { AssistantConversationMenu } from "./AssistantConversationMenu";
+import { AssistantLimitsPanel } from "./AssistantLimitsPanel";
 import {
   assistantSelectionIssue,
 } from "./assistant-selection";
@@ -246,6 +248,8 @@ export function DesktopAssistantPanel({
   });
   const runId = turn.kind === "idle" ? null : turn.runId;
   const hasRun = turn.kind !== "idle" || busy;
+  // OSM: the limits and Compact section under the header.
+  const [limitsOpen, setLimitsOpen] = useState(false);
   const turnSelection = assistantTurnSelection(conversation);
   const chosen = { provider: assistantChoice.provider, localModel: assistantChoice.localModel };
   // A running turn keeps the model it started with; the shared choice applies to the next message.
@@ -387,6 +391,18 @@ export function DesktopAssistantPanel({
             Assistant
           </Text>
         </div>
+        <Tooltip content="Assistant limits and compact">
+          <Button
+            appearance="neutral"
+            hierarchy="plain"
+            size="md"
+            isIconOnly
+            leftIcon={<SlidersHorizontal size={18} />}
+            aria-label="Assistant limits and compact"
+            aria-expanded={limitsOpen}
+            onClick={() => setLimitsOpen((open) => !open)}
+          />
+        </Tooltip>
         <AssistantConversationMenu
           currentId={chatId}
           disabled={chat.deleteChat.isPending}
@@ -429,6 +445,13 @@ export function DesktopAssistantPanel({
           </Tooltip>
         )}
       </header>
+      {limitsOpen && (
+        <AssistantLimitsPanel
+          chatId={chatId}
+          canCompact={!hasRun && messages.length > 0}
+          onCompacted={() => void queryClient.invalidateQueries()}
+        />
+      )}
       <div ref={messagesRef} className={styles.messages} aria-live="polite" aria-busy={busy}>
         {messages.length === 0 && !chat.loading && (
           <div className={styles.empty}>
