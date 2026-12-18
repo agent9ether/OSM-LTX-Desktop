@@ -2788,6 +2788,58 @@ class AssistantLimitsResponse(BaseModel):
     steer: bool = False
 
 
+class AssistantSkill(BaseModel):
+    """OSM: one of the assistant's skills: instructions it loads when a task matches the description."""
+
+    id: str
+    name: str
+    description: str
+    body: str
+    enabled: bool = True
+    # A project id: the skill is offered only inside that project. Empty: everywhere.
+    project: str = ""
+    builtin: bool = False
+    # Why the file could not be read; such a skill is never offered to the assistant.
+    error: str = ""
+
+
+class AssistantSkillsResponse(BaseModel):
+    skills: list[AssistantSkill]
+    # Where the skill files are, for editing them outside the app.
+    folder: str
+
+
+class AssistantSkillRequest(BaseModel):
+    """OSM: a skill to save. The server checks the size limits and gives a new skill its id."""
+
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    enabled: bool = True
+    project: str = ""
+
+
+class AssistantSkillsRestoreResponse(BaseModel):
+    restored: list[str]
+    skills: list[AssistantSkill]
+    folder: str
+
+
+class AssistantNotesSettings(BaseModel):
+    """OSM: where the assistant's notes are and whether it may change them."""
+
+    # The folder the user chose; empty for the default.
+    folder: str = ""
+    allow_write: bool = True
+
+
+class AssistantNotesSettingsResponse(AssistantNotesSettings):
+    default_folder: str
+    # The folder in use, and how many notes are in it.
+    effective_folder: str
+    note_count: int
+
+
 class AssistantCompactResponse(BaseModel):
     """OSM: the summary a chat was compacted to, and its history size before and after (bytes)."""
 

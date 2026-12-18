@@ -43,6 +43,7 @@ from handlers.queued_generation_handler import QueuedGenerationHandler
 from handlers.queued_image_handler import QueuedImageHandler
 from runtime_config.offerings import OFFERING_IDS, resolve_offering_local_model_id
 from handlers.assistant_handler import AssistantHandler
+from services.assistant_skills import SkillStore
 from services.assistant_provider import AssistantProvider, DesktopAssistantProvider
 from services.assistant_models import LocalAssistantModels, FileAssistantModels
 from services.llama_runtime import LlamaRuntime
@@ -732,6 +733,8 @@ class AppHandler:
             image_catalog=self.image_studio.catalog, image_status=self.image_generation.get_status,
             video_catalog=self.video_studio.catalog, failure=lambda generation_id: self.video_studio.failure(generation_id).message,
             editor=lambda op, args: self.editor_bridge.call(op, args),
+            skills=SkillStore(self.config.app_data_dir / "assistant-skills"),
+            notes_default=self.config.app_data_dir / "assistant-notes",
         )
         self.dashboard = DashboardHandler(store, self._lora_catalog_provider)
 

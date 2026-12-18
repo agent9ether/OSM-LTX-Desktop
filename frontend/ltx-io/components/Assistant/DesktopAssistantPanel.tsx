@@ -10,6 +10,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   ChevronDown,
   ListPlus,
   LoaderCircle,
@@ -69,6 +70,7 @@ import { AssistantAssetPreview } from "./AssistantAssetPreview";
 import { AssistantAttachmentList, AssistantAttachments } from "./AssistantAttachments";
 import { AssistantConversationMenu } from "./AssistantConversationMenu";
 import { AssistantLimitsPanel } from "./AssistantLimitsPanel";
+import { AssistantSkillsPanel } from "./AssistantSkillsPanel";
 import {
   assistantSelectionIssue,
 } from "./assistant-selection";
@@ -256,6 +258,8 @@ export function DesktopAssistantPanel({
   const hasRun = turn.kind !== "idle" || busy;
   // OSM: the limits and Compact section under the header.
   const [limitsOpen, setLimitsOpen] = useState(false);
+  // OSM: the Skills section, in the same place; only one of the two is open.
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const turnSelection = assistantTurnSelection(conversation);
   const chosen = { provider: assistantChoice.provider, localModel: assistantChoice.localModel };
   // A running turn keeps the model it started with; the shared choice applies to the next message.
@@ -407,7 +411,25 @@ export function DesktopAssistantPanel({
             leftIcon={<SlidersHorizontal size={18} />}
             aria-label="Assistant limits and compact"
             aria-expanded={limitsOpen}
-            onClick={() => setLimitsOpen((open) => !open)}
+            onClick={() => {
+              setSkillsOpen(false);
+              setLimitsOpen((open) => !open);
+            }}
+          />
+        </Tooltip>
+        <Tooltip content="Assistant skills">
+          <Button
+            appearance="neutral"
+            hierarchy="plain"
+            size="md"
+            isIconOnly
+            leftIcon={<BookOpen size={18} />}
+            aria-label="Assistant skills"
+            aria-expanded={skillsOpen}
+            onClick={() => {
+              setLimitsOpen(false);
+              setSkillsOpen((open) => !open);
+            }}
           />
         </Tooltip>
         <AssistantConversationMenu
@@ -457,6 +479,12 @@ export function DesktopAssistantPanel({
           chatId={chatId}
           canCompact={!hasRun && messages.length > 0}
           onCompacted={() => void queryClient.invalidateQueries()}
+        />
+      )}
+      {skillsOpen && (
+        <AssistantSkillsPanel
+          workspaceProjectId={workspace?.project_id ?? null}
+          workspaceProjectName={workspace?.project_name ?? null}
         />
       )}
       <div ref={messagesRef} className={styles.messages} aria-live="polite" aria-busy={busy}>

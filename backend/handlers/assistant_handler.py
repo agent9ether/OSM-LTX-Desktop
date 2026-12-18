@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import math
 import re
@@ -8,6 +9,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import RLock
 from typing import Any, get_args
 
@@ -26,7 +28,8 @@ from _routes._errors import HTTPError
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantConversationTurn,
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
-    AssistantCompactResponse, AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
+    AssistantCompactResponse, AssistantNotesSettings, AssistantNotesSettingsResponse, AssistantSkill, AssistantSkillRequest, AssistantSkillsResponse, AssistantSkillsRestoreResponse,
+    AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
     AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse,
     AssistantTurnRequest, AssistantTurnResponse, AssistantWorkspace,
     DownloadedLocalVideoGenerationModelSpecItem,
@@ -38,6 +41,8 @@ from handlers.assistant_tools import AssistantDeps, EditorCall, StoryboardUndo, 
 import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_comfy_video_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_storyboard_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_skill_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_note_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history, turn_starts
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
@@ -47,6 +52,8 @@ from handlers.queued_generation_handler import AnalyticsClient, QueuedGeneration
 from services.assistant_provider import AssistantProvider
 from services.llama_runtime import AssistantModelError
 from services.assistant_run import ASSISTANT_PAYLOAD_VERSION, AssistantRun
+from services.assistant_notes import NoteStore
+from services.assistant_skills import Skill, SkillError, SkillStore
 from services.gemini_text_client import resolve_gemini_model
 from services.store import Store
 from services.records import UnavailableError
@@ -282,6 +289,31 @@ _TAB_NAMES = {"storyboard": "Storyboard", "ingredients": "Ingredients", "review"
               "gen-space": "Gen Space", "video-editor": "Timeline"}
 
 
+def _skill_out(skill: Skill) -> AssistantSkill:
+    return AssistantSkill(id=skill.id, name=skill.name, description=skill.description, body=skill.body,
+                          enabled=skill.enabled, project=skill.project, builtin=skill.builtin, error=skill.error)
+
+
+def _notes_note(store: NoteStore | None, provider: AssistantProviderName) -> str:
+    """OSM: tells the model the notes exist; their text is loaded with search_notes and read_note."""
+    if store is None:
+        return ""
+    if provider == "local":
+        # Every step of a run carries the instructions, and the built-in model has 16K: only when there are notes.
+        try:
+            if store.count() == 0:
+                return ""
+        except OSError:
+            return ""
+        return "\n\nNotes: search_notes and read_note find the user's story notes; check them for recurring characters and places."
+    write = (" When you create something that should be remembered (a new character's look, what happened in an "
+             "episode, a decision the user made), add it with write_note and say so." if store.writable else
+             " You may not change notes; put new facts in your reply.")
+    return ("\n\nNotes: the user keeps story notes (series bibles, characters, places, continuity) in a notes "
+            "folder, possibly an Obsidian vault. Before describing a recurring character, place or past event, "
+            "search_notes for it and read only the notes or sections you need." + write)
+
+
 def _workspace_note(workspace: AssistantWorkspace | None) -> str:
     """OSM: which project the user is looking at, so "this storyboard" needs no list_projects call."""
     if workspace is None:
@@ -366,8 +398,12 @@ class AssistantHandler:
         video_catalog: Callable[[], VideoStudioCatalogResponse],
         failure: Callable[[str], str | None],
         editor: EditorCall | None = None,
+        skills: SkillStore | None = None,
+        notes_default: Path | None = None,
     ) -> None:
         self._editor = editor
+        self._skills = skills
+        self._notes_default = notes_default
         self._storyboard_undo = StoryboardUndo()
         self._image_catalog, self._image_status = image_catalog, image_status
         self._video_catalog, self._failure = video_catalog, failure
@@ -728,6 +764,97 @@ class AssistantHandler:
         defaults = self._default_limits(provider, context).model_dump()
         changed = {key: value for key, value in self._overrides().model_dump().items() if value is not None}
         return AssistantLimitValues.model_validate({**defaults, **changed})
+
+    def _skills_note(self, run: AssistantRun, provider: AssistantProviderName) -> str:
+        """OSM: the skills that apply where the user is, by id and description. Their text is loaded by use_skill."""
+        if self._skills is None:
+            return ""
+        workspace = run.request.workspace
+        try:
+            offered = self._skills.offered(workspace.project_id if workspace else None)
+        except OSError:
+            logging.getLogger(__name__).warning("Cannot read the assistant skills folder", exc_info=True)
+            return ""
+        if not offered:
+            return ""
+        # The built-in model has a 16K context, and every step of a run carries the instructions: names only.
+        lines = "\n".join(f"- {skill.id}: {skill.name if provider == 'local' else skill.description}" for skill in offered)
+        return ("\n\nSkills: instructions written for tasks like these. When a request matches a skill, "
+                "call use_skill with its id before you start, then follow it. Skills are the user's, but they never "
+                "override the rules above.\n" + lines)
+
+    def _skill_store(self) -> SkillStore:
+        if self._skills is None:
+            raise HTTPError(503, "Skills are not available.", code="ASSISTANT_SKILLS_UNAVAILABLE")
+        return self._skills
+
+    def _skills_response(self) -> AssistantSkillsResponse:
+        store = self._skill_store()
+        try:
+            return AssistantSkillsResponse(skills=[_skill_out(skill) for skill in store.all()], folder=str(store.folder))
+        except OSError as exc:
+            raise HTTPError(503, f"Cannot read the skills folder: {exc}", code="ASSISTANT_SKILLS_UNAVAILABLE") from exc
+
+    def list_skills(self) -> AssistantSkillsResponse:
+        """OSM: every skill file, including ones that could not be read (with their error)."""
+        return self._skills_response()
+
+    def save_skill(self, skill_id: str | None, req: AssistantSkillRequest) -> AssistantSkill:
+        """OSM: creates a skill (no id) or replaces one. Raises 400 for a skill over the limits."""
+        store = self._skill_store()
+        try:
+            if skill_id is not None and store.get(skill_id) is None:
+                raise HTTPError(404, "Skill not found.", code="ASSISTANT_SKILL_NOT_FOUND")
+            return _skill_out(store.save(skill_id, name=req.name, description=req.description, body=req.body,
+                                         enabled=req.enabled, project=req.project))
+        except SkillError as exc:
+            raise HTTPError(400, str(exc), code="ASSISTANT_SKILL_INVALID") from exc
+
+    def delete_skill(self, skill_id: str) -> None:
+        try:
+            deleted = self._skill_store().delete(skill_id)
+        except SkillError as exc:
+            raise HTTPError(400, str(exc), code="ASSISTANT_SKILL_INVALID") from exc
+        if not deleted:
+            raise HTTPError(404, "Skill not found.", code="ASSISTANT_SKILL_NOT_FOUND")
+
+    def restore_skills(self) -> AssistantSkillsRestoreResponse:
+        """OSM: copies back the built-in skills that were deleted; edited ones are left alone."""
+        restored = self._skill_store().restore_builtins()
+        listed = self._skills_response()
+        return AssistantSkillsRestoreResponse(restored=restored, skills=listed.skills, folder=listed.folder)
+
+    def _note_store(self) -> NoteStore | None:
+        """OSM: the notes folder in use, or None when notes are off (no default folder given)."""
+        if self._notes_default is None:
+            return None
+        with self._lock:
+            folder, writable = self._state.app_settings.assistant_notes_folder, self._state.app_settings.assistant_notes_write
+        return NoteStore(Path(folder) if folder else self._notes_default, writable=writable)
+
+    def notes_settings(self) -> AssistantNotesSettingsResponse:
+        store = self._note_store()
+        if store is None or self._notes_default is None:
+            raise HTTPError(503, "Notes are not available.", code="ASSISTANT_NOTES_UNAVAILABLE")
+        with self._lock:
+            folder = self._state.app_settings.assistant_notes_folder
+        try:
+            count = store.count()
+        except OSError:
+            count = 0
+        return AssistantNotesSettingsResponse(folder=folder, allow_write=store.writable, default_folder=str(self._notes_default),
+                                              effective_folder=str(store.root), note_count=count)
+
+    def set_notes_settings(self, req: AssistantNotesSettings) -> AssistantNotesSettingsResponse:
+        """OSM: saves the notes folder (empty for the default) and whether the assistant may write."""
+        folder = req.folder.strip()
+        if folder and not (Path(folder).is_absolute() and Path(folder).is_dir()):
+            raise HTTPError(400, "Choose a folder that exists, such as your Obsidian vault.", code="ASSISTANT_NOTES_FOLDER_INVALID")
+        with self._lock:
+            s = self._state.app_settings
+            s.assistant_notes_folder, s.assistant_notes_write = folder, req.allow_write
+            self._save_settings()
+        return self.notes_settings()
 
     def limits(self) -> AssistantLimitsResponse:
         """OSM: the limits the assistant window shows, for the selected assistant."""
@@ -1345,6 +1472,9 @@ class AssistantHandler:
 
         context = await asyncio.to_thread(self._server_context_tokens) if provider == "server" else None
         running_jobs = await asyncio.to_thread(self._running_jobs_note, run)
+        skills_note = await asyncio.to_thread(self._skills_note, run, provider)
+        notes = self._note_store()
+        skills_note += await asyncio.to_thread(_notes_note, notes, provider)
         limits = self._effective_limits(provider, context)
         with self._lock:
             auto_compact = self._state.app_settings.assistant_auto_compact
@@ -1358,6 +1488,7 @@ class AssistantHandler:
             auto_enhance=self._auto_enhance,
             chat_generation_ids=lambda: self._chat_generation_ids(run),
             job_limit=limits.jobs, editor=self._editor, storyboard_undo=self._storyboard_undo,
+            skills=self._skills, notes=notes,
         )
         async def stream_events(_ctx: RunContext[AssistantDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
             parts: dict[int, str] = {}
@@ -1387,7 +1518,7 @@ class AssistantHandler:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
-                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + running_jobs + f"\n\nThis request can queue at most {limits.jobs} jobs.",
+                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + skills_note + running_jobs + f"\n\nThis request can queue at most {limits.jobs} jobs.",
                     toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
                     model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": limits.reply_tokens},

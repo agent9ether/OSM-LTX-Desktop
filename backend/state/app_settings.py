@@ -171,6 +171,10 @@ class AppSettings(SettingsBaseModel):
     # OSM: keep chatting while videos generate (the server and Gemini assistants; never the local one,
     # which shares the GPU with the jobs). A reply frees the chat, and a new message ends a wait.
     assistant_steer: bool = False
+    # OSM: the assistant's notes folder (an Obsidian vault works). Empty: <app data>/assistant-notes.
+    assistant_notes_folder: str = ""
+    # OSM: let the assistant add to and change notes (search and read are always allowed).
+    assistant_notes_write: bool = True
     seed_locked: bool = False
     locked_seed: int = 42
     models_dir: str = ""

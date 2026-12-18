@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from api_types import (
     AssistantCompactResponse, AssistantLimitsRequest, AssistantLimitsResponse,
+    AssistantNotesSettings, AssistantNotesSettingsResponse, AssistantSkill, AssistantSkillRequest, AssistantSkillsResponse, AssistantSkillsRestoreResponse,
     AssistantConversation, AssistantConversationSummary, AssistantModelDownloadRequest, AssistantModelsResponse, AssistantQueueRequest,
     AssistantSelection, AssistantSelectionRequest, AssistantServerModelsResponse, AssistantTurnRequest, AssistantTurnResponse, StatusResponse,
 )
@@ -94,6 +95,45 @@ def assistant_limits(handler: AppHandler = Depends(get_state_service)) -> Assist
 @router.put("/limits", response_model=AssistantLimitsResponse)
 def set_assistant_limits(req: AssistantLimitsRequest, handler: AppHandler = Depends(get_state_service)) -> AssistantLimitsResponse:
     return handler.assistant.set_limits(req)
+
+
+@router.get("/skills", response_model=AssistantSkillsResponse)
+def list_assistant_skills(handler: AppHandler = Depends(get_state_service)) -> AssistantSkillsResponse:
+    """OSM: the assistant's skills, with the folder their files are in."""
+    return handler.assistant.list_skills()
+
+
+@router.post("/skills", response_model=AssistantSkill)
+def create_assistant_skill(req: AssistantSkillRequest, handler: AppHandler = Depends(get_state_service)) -> AssistantSkill:
+    return handler.assistant.save_skill(None, req)
+
+
+@router.put("/skills/{skill_id}", response_model=AssistantSkill)
+def update_assistant_skill(skill_id: str, req: AssistantSkillRequest, handler: AppHandler = Depends(get_state_service)) -> AssistantSkill:
+    return handler.assistant.save_skill(skill_id, req)
+
+
+@router.delete("/skills/{skill_id}", response_model=StatusResponse)
+def delete_assistant_skill(skill_id: str, handler: AppHandler = Depends(get_state_service)) -> StatusResponse:
+    handler.assistant.delete_skill(skill_id)
+    return StatusResponse(status="ok")
+
+
+@router.post("/skills/restore", response_model=AssistantSkillsRestoreResponse)
+def restore_assistant_skills(handler: AppHandler = Depends(get_state_service)) -> AssistantSkillsRestoreResponse:
+    """OSM: copies back the built-in skills that were deleted."""
+    return handler.assistant.restore_skills()
+
+
+@router.get("/notes-settings", response_model=AssistantNotesSettingsResponse)
+def assistant_notes_settings(handler: AppHandler = Depends(get_state_service)) -> AssistantNotesSettingsResponse:
+    """OSM: the assistant's notes folder (an Obsidian vault works) and whether it may write notes."""
+    return handler.assistant.notes_settings()
+
+
+@router.put("/notes-settings", response_model=AssistantNotesSettingsResponse)
+def set_assistant_notes_settings(req: AssistantNotesSettings, handler: AppHandler = Depends(get_state_service)) -> AssistantNotesSettingsResponse:
+    return handler.assistant.set_notes_settings(req)
 
 
 @router.post("/conversations/{conversation_id}/compact", response_model=AssistantCompactResponse)

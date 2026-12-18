@@ -305,6 +305,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/notes-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant Notes Settings
+         * @description OSM: the assistant's notes folder (an Obsidian vault works) and whether it may write notes.
+         */
+        get: operations["assistant_notes_settings_api_assistant_notes_settings_get"];
+        /** Set Assistant Notes Settings */
+        put: operations["set_assistant_notes_settings_api_assistant_notes_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -403,6 +424,65 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Assistant Skills
+         * @description OSM: the assistant's skills, with the folder their files are in.
+         */
+        get: operations["list_assistant_skills_api_assistant_skills_get"];
+        put?: never;
+        /** Create Assistant Skill */
+        post: operations["create_assistant_skill_api_assistant_skills_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/skills/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Assistant Skills
+         * @description OSM: copies back the built-in skills that were deleted.
+         */
+        post: operations["restore_assistant_skills_api_assistant_skills_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/skills/{skill_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Assistant Skill */
+        put: operations["update_assistant_skill_api_assistant_skills__skill_id__put"];
+        post?: never;
+        /** Delete Assistant Skill */
+        delete: operations["delete_assistant_skill_api_assistant_skills__skill_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2422,6 +2502,10 @@ export interface components {
             assistantLocalModel?: "qwen3.5:9b" | null;
             /** Assistantmodelrequests */
             assistantModelRequests?: number | null;
+            /** Assistantnotesfolder */
+            assistantNotesFolder?: string | null;
+            /** Assistantnoteswrite */
+            assistantNotesWrite?: boolean | null;
             /** Assistantparallelgemini */
             assistantParallelGemini?: boolean | null;
             /** Assistantprovider */
@@ -2759,6 +2843,41 @@ export interface components {
             models: components["schemas"]["AssistantModelItem"][];
         };
         /**
+         * AssistantNotesSettings
+         * @description OSM: where the assistant's notes are and whether it may change them.
+         */
+        AssistantNotesSettings: {
+            /**
+             * Allow Write
+             * @default true
+             */
+            allow_write: boolean;
+            /**
+             * Folder
+             * @default
+             */
+            folder: string;
+        };
+        /** AssistantNotesSettingsResponse */
+        AssistantNotesSettingsResponse: {
+            /**
+             * Allow Write
+             * @default true
+             */
+            allow_write: boolean;
+            /** Default Folder */
+            default_folder: string;
+            /** Effective Folder */
+            effective_folder: string;
+            /**
+             * Folder
+             * @default
+             */
+            folder: string;
+            /** Note Count */
+            note_count: number;
+        };
+        /**
          * AssistantQueueRequest
          * @description A message for the chat's queue. `id` becomes the turn's request id when it starts.
          */
@@ -2851,6 +2970,78 @@ export interface components {
         AssistantServerModelsResponse: {
             /** Models */
             models: string[];
+        };
+        /**
+         * AssistantSkill
+         * @description OSM: one of the assistant's skills: instructions it loads when a task matches the description.
+         */
+        AssistantSkill: {
+            /** Body */
+            body: string;
+            /**
+             * Builtin
+             * @default false
+             */
+            builtin: boolean;
+            /** Description */
+            description: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+        };
+        /**
+         * AssistantSkillRequest
+         * @description OSM: a skill to save. The server checks the size limits and gives a new skill its id.
+         */
+        AssistantSkillRequest: {
+            /** Body */
+            body: string;
+            /** Description */
+            description: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+        };
+        /** AssistantSkillsResponse */
+        AssistantSkillsResponse: {
+            /** Folder */
+            folder: string;
+            /** Skills */
+            skills: components["schemas"]["AssistantSkill"][];
+        };
+        /** AssistantSkillsRestoreResponse */
+        AssistantSkillsRestoreResponse: {
+            /** Folder */
+            folder: string;
+            /** Restored */
+            restored: string[];
+            /** Skills */
+            skills: components["schemas"]["AssistantSkill"][];
         };
         /** AssistantTurnRequest */
         AssistantTurnRequest: {
@@ -8816,6 +9007,86 @@ export interface operations {
             };
         };
     };
+    assistant_notes_settings_api_assistant_notes_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantNotesSettingsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    set_assistant_notes_settings_api_assistant_notes_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantNotesSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantNotesSettingsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
     assistant_run_api_assistant_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -9074,6 +9345,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantServerModelsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    list_assistant_skills_api_assistant_skills_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSkillsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    create_assistant_skill_api_assistant_skills_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSkill"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    restore_assistant_skills_api_assistant_skills_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSkillsRestoreResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    update_assistant_skill_api_assistant_skills__skill_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSkill"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_assistant_skill_api_assistant_skills__skill_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResponse"];
                 };
             };
             /** @description Client Error */
