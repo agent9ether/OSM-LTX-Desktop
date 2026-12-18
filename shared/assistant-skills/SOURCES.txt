@@ -1,0 +1,19 @@
+OSM built-in assistant skills: where the methods come from.
+
+These skills are written for OSM. No text is copied from the sources below; they summarise working
+methods in our own words and adapt them to OSM's storyboard, its 2-20 second scenes and its tools.
+
+Screenwriting methods (series engine and bible, episode and season structure, story beats, character
+and conflict, scene craft, dialogue, genre beats) follow the structure of the screenwriting skill set
+by jtydhr88, MIT license: https://github.com/jtydhr88/screenwriting-skills
+That set in turn compares published craft books (Egri, McKee, Field, Snyder, Truby, Landau, Douglas,
+Oberg, Rabkin and others); those books are not quoted here.
+
+Video prompt rules (element order, camera vocabulary, sound and dialogue, multi-shot, what to avoid)
+follow LTX's own prompting guides:
+  https://docs.ltx.io/open-source-model/usage-guides/prompting-guide
+  https://ltx.io/blog/ltx-2-5-prompt-guide
+  https://ltx.io/blog/camera-movement-prompt-guide
+  https://ltx.io/blog/prompting-long-shots-with-ltx-2-how-to-build-20-second-cinematic-moments
+
+Only *.md files in this folder are copied into the skills folder; this file is not.

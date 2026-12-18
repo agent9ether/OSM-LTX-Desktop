@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import math
 import re
@@ -8,6 +9,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterable, Callable, Coroutine
 from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 from threading import RLock
 from typing import Any, get_args
 
@@ -26,7 +28,8 @@ from _routes._errors import HTTPError
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantConversationTurn,
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
-    AssistantCompactResponse, AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
+    AssistantCompactResponse, AssistantNotesSettings, AssistantNotesSettingsResponse, AssistantSkill, AssistantSkillRequest, AssistantSkillsResponse, AssistantSkillsRestoreResponse,
+    AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
     AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse,
     AssistantTurnRequest, AssistantTurnResponse, AssistantWorkspace,
     DownloadedLocalVideoGenerationModelSpecItem,
@@ -38,6 +41,8 @@ from handlers.assistant_tools import AssistantDeps, EditorCall, StoryboardUndo, 
 import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_comfy_video_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_storyboard_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_skill_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
+import handlers.assistant_note_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history, turn_starts
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
@@ -47,6 +52,8 @@ from handlers.queued_generation_handler import AnalyticsClient, QueuedGeneration
 from services.assistant_provider import AssistantProvider
 from services.llama_runtime import AssistantModelError
 from services.assistant_run import ASSISTANT_PAYLOAD_VERSION, AssistantRun
+from services.assistant_notes import NoteStore
+from services.assistant_skills import Skill, SkillError, SkillStore
 from services.gemini_text_client import resolve_gemini_model
 from services.store import Store
 from services.records import UnavailableError
@@ -121,6 +128,8 @@ Storyboard
 - put_in_scene and place_clip take a Gen Space asset ID or an asset ID from get_project's
   assets. place_clip and delete_clips edit the timeline (get_project with
   include_timelines for clip IDs); undo_timeline_edit undoes the last timeline edit.
+- A series project has episodes (get_project's episodes; each scene's episode_id). add_episode
+  makes one; add_scene and update_scene take episode_id; storyboard_to_timeline can cut one episode.
 - delete_scene removes a scene; its videos stay in the project's assets. Delete only what
   the user asked to delete. undo_storyboard_change reverses the last storyboard change made
   from this assistant, one step per call. If it says the storyboard changed since, ask the
@@ -272,8 +281,37 @@ _MIN_SERVER_HISTORY_BYTES = 8000
 
 # OSM: compacting a chat. The model writes a summary it can continue from; the chat's history is
 # then that summary, the IDs from earlier turns, and the latest exchange.
+_STEERED_TEXT = "Still generating. You sent a new message, so I stopped waiting; the jobs keep running."
+# OSM: assistants that may answer while videos generate; the local one shares the GPU with the jobs.
+_STEERING_PROVIDERS = ("server", "gemini")
+
 _TAB_NAMES = {"storyboard": "Storyboard", "ingredients": "Ingredients", "review": "Review",
               "gen-space": "Gen Space", "video-editor": "Timeline"}
+
+
+def _skill_out(skill: Skill) -> AssistantSkill:
+    return AssistantSkill(id=skill.id, name=skill.name, description=skill.description, body=skill.body,
+                          enabled=skill.enabled, project=skill.project, builtin=skill.builtin, error=skill.error)
+
+
+def _notes_note(store: NoteStore | None, provider: AssistantProviderName) -> str:
+    """OSM: tells the model the notes exist; their text is loaded with search_notes and read_note."""
+    if store is None:
+        return ""
+    if provider == "local":
+        # Every step of a run carries the instructions, and the built-in model has 16K: only when there are notes.
+        try:
+            if store.count() == 0:
+                return ""
+        except OSError:
+            return ""
+        return "\n\nNotes: search_notes and read_note find the user's story notes; check them for recurring characters and places."
+    write = (" When you create something that should be remembered (a new character's look, what happened in an "
+             "episode, a decision the user made), add it with write_note and say so." if store.writable else
+             " You may not change notes; put new facts in your reply.")
+    return ("\n\nNotes: the user keeps story notes (series bibles, characters, places, continuity) in a notes "
+            "folder, possibly an Obsidian vault. Before describing a recurring character, place or past event, "
+            "search_notes for it and read only the notes or sections you need." + write)
 
 
 def _workspace_note(workspace: AssistantWorkspace | None) -> str:
@@ -360,8 +398,12 @@ class AssistantHandler:
         video_catalog: Callable[[], VideoStudioCatalogResponse],
         failure: Callable[[str], str | None],
         editor: EditorCall | None = None,
+        skills: SkillStore | None = None,
+        notes_default: Path | None = None,
     ) -> None:
         self._editor = editor
+        self._skills = skills
+        self._notes_default = notes_default
         self._storyboard_undo = StoryboardUndo()
         self._image_catalog, self._image_status = image_catalog, image_status
         self._video_catalog, self._failure = video_catalog, failure
@@ -723,15 +765,107 @@ class AssistantHandler:
         changed = {key: value for key, value in self._overrides().model_dump().items() if value is not None}
         return AssistantLimitValues.model_validate({**defaults, **changed})
 
+    def _skills_note(self, run: AssistantRun, provider: AssistantProviderName) -> str:
+        """OSM: the skills that apply where the user is, by id and description. Their text is loaded by use_skill."""
+        if self._skills is None:
+            return ""
+        workspace = run.request.workspace
+        try:
+            offered = self._skills.offered(workspace.project_id if workspace else None)
+        except OSError:
+            logging.getLogger(__name__).warning("Cannot read the assistant skills folder", exc_info=True)
+            return ""
+        if not offered:
+            return ""
+        # The built-in model has a 16K context, and every step of a run carries the instructions: names only.
+        lines = "\n".join(f"- {skill.id}: {skill.name if provider == 'local' else skill.description}" for skill in offered)
+        return ("\n\nSkills: instructions written for tasks like these. When a request matches a skill, "
+                "call use_skill with its id before you start, then follow it. Skills are the user's, but they never "
+                "override the rules above.\n" + lines)
+
+    def _skill_store(self) -> SkillStore:
+        if self._skills is None:
+            raise HTTPError(503, "Skills are not available.", code="ASSISTANT_SKILLS_UNAVAILABLE")
+        return self._skills
+
+    def _skills_response(self) -> AssistantSkillsResponse:
+        store = self._skill_store()
+        try:
+            return AssistantSkillsResponse(skills=[_skill_out(skill) for skill in store.all()], folder=str(store.folder))
+        except OSError as exc:
+            raise HTTPError(503, f"Cannot read the skills folder: {exc}", code="ASSISTANT_SKILLS_UNAVAILABLE") from exc
+
+    def list_skills(self) -> AssistantSkillsResponse:
+        """OSM: every skill file, including ones that could not be read (with their error)."""
+        return self._skills_response()
+
+    def save_skill(self, skill_id: str | None, req: AssistantSkillRequest) -> AssistantSkill:
+        """OSM: creates a skill (no id) or replaces one. Raises 400 for a skill over the limits."""
+        store = self._skill_store()
+        try:
+            if skill_id is not None and store.get(skill_id) is None:
+                raise HTTPError(404, "Skill not found.", code="ASSISTANT_SKILL_NOT_FOUND")
+            return _skill_out(store.save(skill_id, name=req.name, description=req.description, body=req.body,
+                                         enabled=req.enabled, project=req.project))
+        except SkillError as exc:
+            raise HTTPError(400, str(exc), code="ASSISTANT_SKILL_INVALID") from exc
+
+    def delete_skill(self, skill_id: str) -> None:
+        try:
+            deleted = self._skill_store().delete(skill_id)
+        except SkillError as exc:
+            raise HTTPError(400, str(exc), code="ASSISTANT_SKILL_INVALID") from exc
+        if not deleted:
+            raise HTTPError(404, "Skill not found.", code="ASSISTANT_SKILL_NOT_FOUND")
+
+    def restore_skills(self) -> AssistantSkillsRestoreResponse:
+        """OSM: copies back the built-in skills that were deleted; edited ones are left alone."""
+        restored = self._skill_store().restore_builtins()
+        listed = self._skills_response()
+        return AssistantSkillsRestoreResponse(restored=restored, skills=listed.skills, folder=listed.folder)
+
+    def _note_store(self) -> NoteStore | None:
+        """OSM: the notes folder in use, or None when notes are off (no default folder given)."""
+        if self._notes_default is None:
+            return None
+        with self._lock:
+            folder, writable = self._state.app_settings.assistant_notes_folder, self._state.app_settings.assistant_notes_write
+        return NoteStore(Path(folder) if folder else self._notes_default, writable=writable)
+
+    def notes_settings(self) -> AssistantNotesSettingsResponse:
+        store = self._note_store()
+        if store is None or self._notes_default is None:
+            raise HTTPError(503, "Notes are not available.", code="ASSISTANT_NOTES_UNAVAILABLE")
+        with self._lock:
+            folder = self._state.app_settings.assistant_notes_folder
+        try:
+            count = store.count()
+        except OSError:
+            count = 0
+        return AssistantNotesSettingsResponse(folder=folder, allow_write=store.writable, default_folder=str(self._notes_default),
+                                              effective_folder=str(store.root), note_count=count)
+
+    def set_notes_settings(self, req: AssistantNotesSettings) -> AssistantNotesSettingsResponse:
+        """OSM: saves the notes folder (empty for the default) and whether the assistant may write."""
+        folder = req.folder.strip()
+        if folder and not (Path(folder).is_absolute() and Path(folder).is_dir()):
+            raise HTTPError(400, "Choose a folder that exists, such as your Obsidian vault.", code="ASSISTANT_NOTES_FOLDER_INVALID")
+        with self._lock:
+            s = self._state.app_settings
+            s.assistant_notes_folder, s.assistant_notes_write = folder, req.allow_write
+            self._save_settings()
+        return self.notes_settings()
+
     def limits(self) -> AssistantLimitsResponse:
         """OSM: the limits the assistant window shows, for the selected assistant."""
         with self._lock:
             provider, auto = self._state.app_settings.assistant_provider, self._state.app_settings.assistant_auto_compact
+            steer = self._state.app_settings.assistant_steer
         context = self._server_context_tokens() if provider == "server" else None
         return AssistantLimitsResponse(provider=provider, server_context_tokens=context,
                                        effective=self._effective_limits(provider, context),
                                        defaults=self._default_limits(provider, context),
-                                       overrides=self._overrides(), auto_compact=auto)
+                                       overrides=self._overrides(), auto_compact=auto, steer=steer)
 
     def set_limits(self, req: AssistantLimitsRequest) -> AssistantLimitsResponse:
         """OSM: saves the window's limits; a value left out goes back to the default."""
@@ -740,6 +874,7 @@ class AssistantHandler:
             s.assistant_reply_tokens, s.assistant_history_kb = req.reply_tokens, req.history_kb
             s.assistant_model_requests, s.assistant_tool_calls, s.assistant_jobs = req.model_requests, req.tool_calls, req.jobs
             s.assistant_auto_compact = req.auto_compact
+            s.assistant_steer = req.steer
             self._save_settings()
         return self.limits()
 
@@ -833,6 +968,11 @@ class AssistantHandler:
                 self._store.delete_assistant_conversation(conversation_id)
             except UnavailableError as exc:
                 raise HTTPError(503, "STORE_UNAVAILABLE") from exc
+
+    def _steers(self, provider: str | None) -> bool:
+        """OSM: whether messages may go ahead of this provider's running jobs."""
+        with self._lock:
+            return provider in _STEERING_PROVIDERS and self._state.app_settings.assistant_steer
 
     @staticmethod
     def _finished(run: AssistantRun) -> bool:
@@ -968,6 +1108,9 @@ class AssistantHandler:
         latest = self._store.get_latest_assistant_run(conversation_id)
         if latest is not None:
             run = AssistantRun.load(latest)
+            # OSM: with steering on, a queued message ends a wait on jobs instead of queueing behind it.
+            if not self._finished(run) and self._steer_past(run, conversation_id):
+                return None  # The run's continuation now ends, and its exit drains the queue again.
             # Paused, waiting and failed turns block new turns until someone acts on them.
             if not self._finished(run):
                 return None
@@ -1017,8 +1160,10 @@ class AssistantHandler:
                     await asyncio.to_thread(self._store.set_assistant_queue_error, conversation_id, request.request_id, error.detail)
                     await asyncio.to_thread(self._store.set_assistant_queue_hold, conversation_id, True)
                     return
-                if response is None or response.status != "complete":
+                if (response is None or response.status != "complete") and conversation_id not in self._drain_again:
                     return  # Its continuation, Continue, Retry or Stop drains again when it settles.
+                # OSM: a message queued while this turn ran asked for another read: with steering on it
+                # can go past the waiting turn, and nothing else would read the queue until the jobs finish.
         except Exception as exc:
             log_background_exception("assistant-queue", exc)
         finally:
@@ -1062,6 +1207,24 @@ class AssistantHandler:
                             note = " (aspectRatio followed that clip's start frame; with a new start frame use auto)"
                     return "\n\nPrevious clip settings in this chat: " + json.dumps(settings, separators=(",", ":")) + note
         return ""
+
+    def _running_jobs_note(self, run: AssistantRun) -> str:
+        """OSM: jobs that earlier messages in this chat queued and that are still running, so a message
+        sent past them (steering) knows they exist and does not queue them again."""
+        rows: list[dict[str, object]] = []
+        for previous in self._runs(run.request.conversation_id)[-_SETTINGS_LOOKBACK_RUNS:]:
+            if previous.request.request_id == run.request.request_id:
+                continue
+            for number, generation_id in previous.jobs.items():
+                generation = self._generation(generation_id)
+                if generation is not None and generation.status in ("queued", "running", "cancelling"):
+                    rows.append({"generation_id": generation_id, "job_number": int(number),
+                                 "status": generation.status, "feature": generation.feature})
+        if not rows:
+            return ""
+        return ("\n\nJobs that earlier messages in this chat queued are still running. They are not part of this "
+                "request: do not queue them again; check them with get_generation_status. "
+                + json.dumps(rows, separators=(",", ":")))
 
     def _response(self, run: AssistantRun) -> AssistantTurnResponse:
         assert run.response is not None
@@ -1308,6 +1471,10 @@ class AssistantHandler:
                                  attachments=step.attachments, viewed=viewed)
 
         context = await asyncio.to_thread(self._server_context_tokens) if provider == "server" else None
+        running_jobs = await asyncio.to_thread(self._running_jobs_note, run)
+        skills_note = await asyncio.to_thread(self._skills_note, run, provider)
+        notes = self._note_store()
+        skills_note += await asyncio.to_thread(_notes_note, notes, provider)
         limits = self._effective_limits(provider, context)
         with self._lock:
             auto_compact = self._state.app_settings.assistant_auto_compact
@@ -1321,6 +1488,7 @@ class AssistantHandler:
             auto_enhance=self._auto_enhance,
             chat_generation_ids=lambda: self._chat_generation_ids(run),
             job_limit=limits.jobs, editor=self._editor, storyboard_undo=self._storyboard_undo,
+            skills=self._skills, notes=notes,
         )
         async def stream_events(_ctx: RunContext[AssistantDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
             parts: dict[int, str] = {}
@@ -1350,7 +1518,7 @@ class AssistantHandler:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
-                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + f"\n\nThis request can queue at most {limits.jobs} jobs.",
+                    instructions=INSTRUCTIONS + step.previous_settings + _workspace_note(run.request.workspace) + skills_note + running_jobs + f"\n\nThis request can queue at most {limits.jobs} jobs.",
                     toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
                     model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": limits.reply_tokens},
@@ -1453,8 +1621,9 @@ class AssistantHandler:
             )
         else:
             # Gemini needs no GPU, so with the flag on a written reply frees the chat; the job cards report the jobs.
-            with self._lock:
-                release = run.provider == "gemini" and self._state.app_settings.assistant_parallel_gemini
+            # OSM: with steering on, the server assistant does the same (never the local one, which shares the GPU).
+            release = self._steers(run.provider) or (
+                run.provider == "gemini" and self._state.app_settings.assistant_parallel_gemini)
             run.response = AssistantTurnResponse(
                 text=result.output, run_id=run_id,
                 status="waiting" if not release and self._waiting(run.generation_ids()) else "complete",
@@ -1495,6 +1664,45 @@ class AssistantHandler:
         if generation.status == "cancelled":
             return {"status": "cancelled", "message": "The user cancelled this job. Do not queue it again unless the user asks."}
         return generation_result(generation, self._assets, self._failure)
+
+    def _steer_past(self, run: AssistantRun, conversation_id: str) -> bool:
+        """OSM: off the loop. Close a run that only waits on its jobs, for a message queued behind it.
+
+        The jobs keep running; open waits are answered "still running". False (nothing changed)
+        unless steering is on for its provider, the run is waiting, and no step of it is running now.
+        """
+        if run.stopped or run.response is None or run.response.status != "waiting" or not self._steers(run.provider):
+            return False
+        if not self._queued(conversation_id) or self._store.assistant_queue_on_hold(conversation_id):
+            return False
+        run_id = run.request.request_id
+        with self._lock:
+            tasks = self._active.get(run_id)
+            if tasks is not None and tasks.step is not None:
+                return False  # The model is answering now; the message waits for that step.
+            history = ModelMessagesTypeAdapter.validate_json(run.history)
+            waited_on_calls = bool(run.pending_calls)
+            if waited_on_calls:
+                open_calls = {part.tool_call_id: part.tool_name for message in history for part in message.parts
+                              if isinstance(part, ToolCallPart) and part.tool_call_id in run.pending_calls}
+                returns = [ToolReturnPart(tool_name, {
+                    "status": "still running", "generation_id": run.pending_calls[call_id],
+                    "message": "The user sent a new message, so this wait ended. The job keeps running; "
+                               "check it with get_generation_status. Do not queue it again.",
+                }, tool_call_id=call_id) for call_id, tool_name in open_calls.items()]
+                history += [ModelRequest(parts=returns), ModelResponse(parts=[TextPart(_STEERED_TEXT)])]
+                run.history = ModelMessagesTypeAdapter.dump_json(history).decode()
+                run.pending_calls = {}
+            # A written reply keeps its text; a wait that just ended says why.
+            text = _STEERED_TEXT if waited_on_calls or not run.response.text else run.response.text
+            run.response = AssistantTurnResponse(text=text, run_id=run_id, status="complete")
+            self._save(run)
+            wake = tasks.wake if tasks is not None and tasks.continuation is not None else None
+        if wake is not None and self._loop is not None:
+            with suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(wake.set)
+            return True
+        return False
 
     def _close_after_cancel(self, run: AssistantRun, cancelled: list[int]) -> AssistantTurnResponse:
         statuses = {int(number): generation.status for number, generation_id in run.jobs.items()

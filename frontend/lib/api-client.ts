@@ -413,6 +413,25 @@ export function createApiClient(fetchImpl: BackendFetch) {
         undefined, `/api/assistant/conversations/${encodeURIComponent(id)}/compact`)
     },
 
+    /** OSM: the assistant's skills: instructions it loads when a task matches. */
+    listAssistantSkills: makeEndpointClient(fetchImpl, '/api/assistant/skills', 'get'),
+    createAssistantSkill: makeEndpointClient(fetchImpl, '/api/assistant/skills', 'post'),
+    restoreAssistantSkills: makeEndpointClient(fetchImpl, '/api/assistant/skills/restore', 'post'),
+    updateAssistantSkill(
+      id: string, body: JsonBodyFor<'/api/assistant/skills/{skill_id}', 'put'>,
+    ): Promise<EndpointResult<'/api/assistant/skills/{skill_id}', 'put'>> {
+      return makeEndpointClient(fetchImpl, '/api/assistant/skills/{skill_id}', 'put')(
+        body, undefined, `/api/assistant/skills/${encodeURIComponent(id)}`)
+    },
+    deleteAssistantSkill(id: string): Promise<EndpointResult<'/api/assistant/skills/{skill_id}', 'delete'>> {
+      return requestEndpointResult(fetchImpl, '/api/assistant/skills/{skill_id}', 'delete', [] as const,
+        undefined, `/api/assistant/skills/${encodeURIComponent(id)}`)
+    },
+
+    /** OSM: the assistant's notes folder (an Obsidian vault works) and whether it may write notes. */
+    getAssistantNotesSettings: makeEndpointClient(fetchImpl, '/api/assistant/notes-settings', 'get'),
+    setAssistantNotesSettings: makeEndpointClient(fetchImpl, '/api/assistant/notes-settings', 'put'),
+
     /** OSM: the models an assistant server offers; also tests the address. */
     listAssistantServerModels(
       query?: QueryFor<'/api/assistant/server-models', 'get'>,

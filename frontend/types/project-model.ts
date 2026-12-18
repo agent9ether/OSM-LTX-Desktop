@@ -459,7 +459,15 @@ export const sceneSchema = z.object({
   transition: z.enum(sceneTransitionValues).default('cut'),
   // OSM: render this scene with a ComfyUI video model instead of the storyboard's choice. Null: the storyboard's.
   videoModel: comfyVideoChoiceSchema.nullable().default(null),
+  // OSM: the episode (project.episodes) this scene belongs to. Null: none.
+  episodeId: z.string().nullable().default(null),
   createdAt: z.number(),
+})
+
+// OSM: an episode of a series project; scenes point at it with episodeId. Order is the list's order.
+export const episodeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
 })
 
 export const storyboardSettingsSchema = z.object({
@@ -487,6 +495,7 @@ export const projectV2Schema = z.object({
   scenes: z.array(sceneSchema).default([]),
   ingredients: z.array(ingredientSchema).default([]),
   storyboard: storyboardSettingsSchema.default(DEFAULT_STORYBOARD_SETTINGS),
+  episodes: z.array(episodeSchema).default([]),
 })
 
 const assetV1Schema = assetSchema
@@ -537,6 +546,7 @@ export type Project = ProjectV2
 export type ViewType = z.infer<typeof viewTypeSchema>
 export type ProjectTab = z.infer<typeof projectTabSchema>
 export type Scene = z.infer<typeof sceneSchema>
+export type Episode = z.infer<typeof episodeSchema>
 export type SceneStatus = z.infer<typeof sceneSchema.shape.status>
 export type StoryboardSettings = z.infer<typeof storyboardSettingsSchema>
 export type ComfyVideoChoice = z.infer<typeof comfyVideoChoiceSchema>

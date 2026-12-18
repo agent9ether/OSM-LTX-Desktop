@@ -37,6 +37,8 @@ from handlers.assistant_params import (
 )
 from handlers.queued_generation_handler import AnalyticsClient, AnalyticsRequestedBy, QueuedGenerationHandler
 from services.assistant_run import AssistantRun
+from services.assistant_notes import NoteStore
+from services.assistant_skills import SkillStore
 from services.features.ic_lora_recipes import get_ic_lora_recipe, queued_ic_lora_recipes
 from services.features.lora_recipes import LoraRecipe, LoraRecipeMode, get_lora_recipe, queued_lora_recipes
 from services.prompt_enhancement.system_prompt import (
@@ -215,6 +217,10 @@ class AssistantDeps:
     # OSM: runs a video editor command in the app window (the storyboard tools). None: no window.
     editor: EditorCall | None = None
     storyboard_undo: StoryboardUndo = field(default_factory=StoryboardUndo)
+    # OSM: the user's skills (use_skill). None: skills are off.
+    skills: SkillStore | None = None
+    # OSM: the user's notes folder (search_notes, read_note, write_note). None: notes are off.
+    notes: NoteStore | None = None
 
 
 tools = FunctionToolset[AssistantDeps](max_retries=2, sequential=True)
@@ -268,7 +274,9 @@ async def execute_tool(ctx: RunContext[AssistantDeps], *, call: ToolCallPart, to
         "put_in_scene": "Adding to scene", "set_scene_start_frame": "Setting a start frame",
         "add_scene": "Adding a scene", "update_scene": "Updating a scene", "set_scene_version": "Choosing a version",
         "generate_scene": "Queueing a scene", "storyboard_to_timeline": "Building the timeline",
-        "delete_scene": "Deleting a scene", "undo_storyboard_change": "Undoing a storyboard change",
+        "delete_scene": "Deleting a scene", "use_skill": "Reading a skill", "search_notes": "Searching notes", "list_notes": "Listing notes",
+        "read_note": "Reading a note", "write_note": "Writing a note", "undo_storyboard_change": "Undoing a storyboard change",
+        "add_episode": "Adding an episode",
         "place_clip": "Placing a clip", "delete_clips": "Deleting clips", "undo_timeline_edit": "Undoing a timeline edit",
     }
     ctx.deps.progress(labels.get(call.tool_name, "Working"))

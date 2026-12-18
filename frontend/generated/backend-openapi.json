@@ -295,6 +295,28 @@
             ],
             "title": "Assistantmodelrequests"
           },
+          "assistantNotesFolder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantnotesfolder"
+          },
+          "assistantNotesWrite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantnoteswrite"
+          },
           "assistantParallelGemini": {
             "anyOf": [
               {
@@ -365,6 +387,17 @@
               }
             ],
             "title": "Assistantserverurl"
+          },
+          "assistantSteer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantsteer"
           },
           "assistantToolCalls": {
             "anyOf": [
@@ -1253,6 +1286,11 @@
             ],
             "title": "Reply Tokens"
           },
+          "steer": {
+            "default": false,
+            "title": "Steer",
+            "type": "boolean"
+          },
           "tool_calls": {
             "anyOf": [
               {
@@ -1305,6 +1343,11 @@
               }
             ],
             "title": "Server Context Tokens"
+          },
+          "steer": {
+            "default": false,
+            "title": "Steer",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1450,6 +1493,56 @@
           "models"
         ],
         "title": "AssistantModelsResponse",
+        "type": "object"
+      },
+      "AssistantNotesSettings": {
+        "description": "OSM: where the assistant's notes are and whether it may change them.",
+        "properties": {
+          "allow_write": {
+            "default": true,
+            "title": "Allow Write",
+            "type": "boolean"
+          },
+          "folder": {
+            "default": "",
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "title": "AssistantNotesSettings",
+        "type": "object"
+      },
+      "AssistantNotesSettingsResponse": {
+        "properties": {
+          "allow_write": {
+            "default": true,
+            "title": "Allow Write",
+            "type": "boolean"
+          },
+          "default_folder": {
+            "title": "Default Folder",
+            "type": "string"
+          },
+          "effective_folder": {
+            "title": "Effective Folder",
+            "type": "string"
+          },
+          "folder": {
+            "default": "",
+            "title": "Folder",
+            "type": "string"
+          },
+          "note_count": {
+            "title": "Note Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "default_folder",
+          "effective_folder",
+          "note_count"
+        ],
+        "title": "AssistantNotesSettingsResponse",
         "type": "object"
       },
       "AssistantQueueRequest": {
@@ -1717,6 +1810,142 @@
           "models"
         ],
         "title": "AssistantServerModelsResponse",
+        "type": "object"
+      },
+      "AssistantSkill": {
+        "description": "OSM: one of the assistant's skills: instructions it loads when a task matches the description.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "builtin": {
+            "default": false,
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "body"
+        ],
+        "title": "AssistantSkill",
+        "type": "object"
+      },
+      "AssistantSkillRequest": {
+        "description": "OSM: a skill to save. The server checks the size limits and gives a new skill its id.",
+        "properties": {
+          "body": {
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "body"
+        ],
+        "title": "AssistantSkillRequest",
+        "type": "object"
+      },
+      "AssistantSkillsResponse": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantSkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills",
+          "folder"
+        ],
+        "title": "AssistantSkillsResponse",
+        "type": "object"
+      },
+      "AssistantSkillsRestoreResponse": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "restored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restored",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/AssistantSkill"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "restored",
+          "skills",
+          "folder"
+        ],
+        "title": "AssistantSkillsRestoreResponse",
         "type": "object"
       },
       "AssistantTurnRequest": {
@@ -5422,7 +5651,8 @@
               "swap_scene_character",
               "delete_scene",
               "storyboard_snapshot",
-              "restore_storyboard"
+              "restore_storyboard",
+              "add_episode"
             ],
             "title": "Op",
             "type": "string"
@@ -5553,7 +5783,8 @@
               "swap_scene_character",
               "delete_scene",
               "storyboard_snapshot",
-              "restore_storyboard"
+              "restore_storyboard",
+              "add_episode"
             ],
             "title": "Op",
             "type": "string"
@@ -17132,6 +17363,97 @@
         ]
       }
     },
+    "/api/assistant/notes-settings": {
+      "get": {
+        "description": "OSM: the assistant's notes folder (an Obsidian vault works) and whether it may write notes.",
+        "operationId": "assistant_notes_settings_api_assistant_notes_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantNotesSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Assistant Notes Settings",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "operationId": "set_assistant_notes_settings_api_assistant_notes_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantNotesSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantNotesSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Set Assistant Notes Settings",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/assistant/runs/{run_id}": {
       "get": {
         "operationId": "assistant_run_api_assistant_runs__run_id__get",
@@ -17482,6 +17804,251 @@
           }
         },
         "summary": "Assistant Server Models",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/skills": {
+      "get": {
+        "description": "OSM: the assistant's skills, with the folder their files are in.",
+        "operationId": "list_assistant_skills_api_assistant_skills_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSkillsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "List Assistant Skills",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "operationId": "create_assistant_skill_api_assistant_skills_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSkill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Create Assistant Skill",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/skills/restore": {
+      "post": {
+        "description": "OSM: copies back the built-in skills that were deleted.",
+        "operationId": "restore_assistant_skills_api_assistant_skills_restore_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSkillsRestoreResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Restore Assistant Skills",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/skills/{skill_id}": {
+      "delete": {
+        "operationId": "delete_assistant_skill_api_assistant_skills__skill_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Delete Assistant Skill",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "operationId": "update_assistant_skill_api_assistant_skills__skill_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill_id",
+            "required": true,
+            "schema": {
+              "title": "Skill Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSkill"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Update Assistant Skill",
         "tags": [
           "assistant"
         ]

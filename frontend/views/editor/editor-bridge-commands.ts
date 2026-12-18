@@ -10,7 +10,7 @@ import { addGenericAssetToProject, addVisualAssetToProject } from '../../lib/ass
 import { pathToFileUrl } from '../../lib/file-url'
 import { readProject, readProjectIds } from '../../lib/project-storage'
 import type { Asset, Project } from '../../types/project-model'
-import { assetSchema, ingredientSchema, sceneSchema } from '../../types/project-model'
+import { assetSchema, episodeSchema, ingredientSchema, sceneSchema } from '../../types/project-model'
 import { z } from 'zod'
 import { addAssetsToEditor } from './editor-actions'
 import {
@@ -28,11 +28,11 @@ import {
   type EditResult,
 } from './editor-bridge-ops'
 import { getOpenEditor } from './editor-bridge-registry'
+import { addEpisode, addSceneToEpisode, setSceneEpisode } from '../storyboard/episodes-model'
 import { getEditorModel, updatedProject } from './editor-project-bridging'
 import { createInitialEditorState, type EditorState } from './editor-state'
 import { loadEditorDocument } from './editor-actions'
 import {
-  addScene,
   addVideoVersion,
   buildStoryboardTimeline,
   deleteScene,
@@ -306,6 +306,7 @@ function describeScenes(project: Project): Record<string, unknown>[] {
       prompt: scene.prompt,
       dialog: scene.dialog,
       shot_notes: scene.shotNotes,
+      episode_id: scene.episodeId,
       versions: versions.length,
       current_version: versions.find((version) => version.current) ? versions.findIndex((version) => version.current) + 1 : null,
       current_video: take?.path ?? null,
@@ -333,11 +334,11 @@ function describeScenes(project: Project): Record<string, unknown>[] {
 
 /** Lay the scenes' current versions out as a new timeline. With the project open in the editor, the
  * editor's unsaved state is the base and the result goes into the editor (one Undo step). */
-function storyboardToTimeline(projects: ProjectsApi, projectId: string): JsonObject {
+function storyboardToTimeline(projects: ProjectsApi, projectId: string, episodeId: string | null = null): JsonObject {
   const saved = requireProject(projectId)
   const store = getOpenEditor(projectId)
   const base = store ? updatedProject(saved, store.getState().state.editorModel) : saved
-  const built = buildStoryboardTimeline(base)
+  const built = buildStoryboardTimeline(base, episodeId)
   if (store) {
     store.getState().setStateWithHistory((prev) => loadEditorDocument(prev, getEditorModel(built.project)))
   }
@@ -349,12 +350,13 @@ const snapshotSchema = z.object({
   scenes: z.array(sceneSchema),
   ingredients: z.array(ingredientSchema),
   assets: z.array(assetSchema),
+  episodes: z.array(episodeSchema).default([]),
 })
 type StoryboardSnapshot = z.infer<typeof snapshotSchema>
 
 /** What an assistant storyboard change can touch: scenes, ingredients, and the assets whose versions it adds. */
 export function storyboardSnapshot(project: Project): StoryboardSnapshot {
-  return { scenes: project.scenes, ingredients: project.ingredients, assets: project.assets }
+  return { scenes: project.scenes, ingredients: project.ingredients, assets: project.assets, episodes: project.episodes }
 }
 
 function parseSnapshot(value: unknown): StoryboardSnapshot {
@@ -371,6 +373,7 @@ export function restoreStoryboard(project: Project, snapshot: StoryboardSnapshot
     ...project,
     scenes: snapshot.scenes,
     ingredients: snapshot.ingredients,
+    episodes: snapshot.episodes,
     assets: project.assets.map((asset) => before.get(asset.id) ?? asset),
   }
 }
@@ -404,12 +407,14 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
         storyboard: project.storyboard,
         scenes: describeScenes(project),
         ingredients: describeIngredients(project),
+        episodes: project.episodes.map((episode) => ({ id: episode.id, title: episode.title })),
       }
     }
     case 'add_scene': {
       const projectId = args.string('project_id')
       const scene = createScene({ title: args.string('title'), ...sceneEdit(args) })
-      saveProject(projects, projectId, (project) => addScene(project, scene, args.optionalString('after_scene_id') ?? null))
+      // OSM: into an episode when given; an unknown one is refused before anything changes.
+      saveProject(projects, projectId, (project) => addSceneToEpisode(project, scene, args.optionalString('episode_id') ?? null, args.optionalString('after_scene_id') ?? null))
       return { scene_id: scene.id }
     }
     case 'update_scene': {
@@ -418,7 +423,9 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       const title = args.optionalString('title')
       const assetId = args.optionalString('asset_id')
       saveProject(projects, projectId, (project) => {
-        const next = updateScene(project, sceneId, { ...sceneEdit(args), ...(title ? { title } : {}) })
+        const edited = updateScene(project, sceneId, { ...sceneEdit(args), ...(title ? { title } : {}) })
+        // OSM: episode_id moves the scene ("" takes it out of its episode); left out, it stays.
+        const next = typeof rawArgs.episode_id === 'string' ? setSceneEpisode(edited, sceneId, rawArgs.episode_id || null) : edited
         if (assetId === undefined) return next
         const asset = next.assets.find((candidate) => candidate.id === assetId)
         if (!asset || asset.type !== 'video') throw new EditorBridgeError('asset_id must name an existing video asset in this project.')
@@ -577,7 +584,17 @@ export async function runEditorCommand(projects: ProjectsApi, op: string, rawArg
       return { start_frame_ingredient_id: ingredientId }
     }
     case 'storyboard_to_timeline':
-      return storyboardToTimeline(projects, args.string('project_id'))
+      return storyboardToTimeline(projects, args.string('project_id'), args.optionalString('episode_id') ?? null)
+    case 'add_episode': {
+      const projectId = args.string('project_id')
+      let episodeId = ''
+      saveProject(projects, projectId, (project) => {
+        const added = addEpisode(project, args.optionalString('title'))
+        episodeId = added.episodeId
+        return added.project
+      })
+      return { episode_id: episodeId }
+    }
     case 'create_project': {
       const project = projects.createProject(args.string('name'))
       return { project_id: project.id, timeline_id: project.activeTimelineId ?? null }
