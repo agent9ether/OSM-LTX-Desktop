@@ -181,6 +181,8 @@ class AssistantDeps:
     progress: Callable[[str], None] = lambda _: None
     auto_enhance: Callable[[], bool] = lambda: False
     chat_generation_ids: Callable[[], set[str]] = lambda: set()
+    # OSM: jobs one request may queue (the assistant window can change it).
+    job_limit: int = ASSISTANT_LIMITS.jobs
 
 
 tools = FunctionToolset[AssistantDeps](max_retries=2, sequential=True)
@@ -188,17 +190,22 @@ tools = FunctionToolset[AssistantDeps](max_retries=2, sequential=True)
 SUBMIT_RETRIES = 3
 RECIPE_GUARDED_RETRIES = SUBMIT_RETRIES + 1
 tool_hooks = Hooks[AssistantDeps]()
-_JOB_CAP = f"A request can queue at most {ASSISTANT_LIMITS.jobs} jobs."
+# OSM: the cap itself is per request (AssistantDeps.job_limit, checked in _submit); this is the ceiling.
+_JOB_CAP = "A request can queue at most the job limit in the instructions."
+
+
+def _job_cap_message(limit: int) -> str:
+    return f"A request can queue at most {limit} jobs. Do not queue more; tell the user how many were not queued."
 
 
 def _within_job_cap(job_number: int) -> int:
     # Not `le`: its generic message does not tell the model to report the skipped jobs.
-    if job_number > ASSISTANT_LIMITS.jobs:
-        raise ValueError(f"{_JOB_CAP} Do not queue more; tell the user how many were not queued.")
+    if job_number > ASSISTANT_LIMITS.max_jobs:
+        raise ValueError(_job_cap_message(ASSISTANT_LIMITS.max_jobs))
     return job_number
 
 
-JobNumber = Annotated[int, Field(ge=1, strict=True, json_schema_extra={"maximum": ASSISTANT_LIMITS.jobs},
+JobNumber = Annotated[int, Field(ge=1, strict=True, json_schema_extra={"maximum": ASSISTANT_LIMITS.max_jobs},
                                  description=f"One 1..N sequence across requested jobs. {_JOB_CAP} Reuse unchanged on retries."),
                       AfterValidator(_within_job_cap)]
 
@@ -496,6 +503,8 @@ _RECIPE_BLOCKERS = {
 
 def _submit[T](deps: AssistantDeps, job_number: int, create: GenerationCreator[T], request: T) -> AssistantGeneration:
     deps.check_stopped()
+    if job_number > deps.job_limit:
+        raise ModelRetry(_job_cap_message(deps.job_limit))
     run = deps.run
     job_key = str(job_number)
     job_id = str(uuid5(NAMESPACE_URL, f"ltx-desktop-assistant:{run.request.request_id}:{job_number}"))

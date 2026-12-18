@@ -404,6 +404,15 @@ export function createApiClient(fetchImpl: BackendFetch) {
     getAssistantSelection: makeEndpointClient(fetchImpl, '/api/assistant/selection', 'get'),
     setAssistantSelection: makeEndpointClient(fetchImpl, '/api/assistant/selection', 'put'),
 
+    /** OSM: the assistant window's limits (reply length, history, steps, jobs, auto-compact). */
+    getAssistantLimits: makeEndpointClient(fetchImpl, '/api/assistant/limits', 'get'),
+    setAssistantLimits: makeEndpointClient(fetchImpl, '/api/assistant/limits', 'put'),
+    /** OSM: summarize a long chat and continue from the summary. */
+    compactAssistantConversation(id: string): Promise<EndpointResult<'/api/assistant/conversations/{conversation_id}/compact', 'post'>> {
+      return requestEndpointResult(fetchImpl, '/api/assistant/conversations/{conversation_id}/compact', 'post', [] as const,
+        undefined, `/api/assistant/conversations/${encodeURIComponent(id)}/compact`)
+    },
+
     /** OSM: the models an assistant server offers; also tests the address. */
     listAssistantServerModels(
       query?: QueryFor<'/api/assistant/server-models', 'get'>,

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from api_types import (
+    AssistantCompactResponse, AssistantLimitsRequest, AssistantLimitsResponse,
     AssistantConversation, AssistantConversationSummary, AssistantModelDownloadRequest, AssistantModelsResponse, AssistantQueueRequest,
     AssistantSelection, AssistantSelectionRequest, AssistantServerModelsResponse, AssistantTurnRequest, AssistantTurnResponse, StatusResponse,
 )
@@ -82,6 +83,23 @@ def set_assistant_selection_from_phone(
 ) -> AssistantSelection:
     # OSM: a phone may pick the server provider Desktop set up, but not point it at another address.
     return handler.assistant.set_selection(req.model_copy(update={"server_url": None, "server_model": None, "server_api_key": None}))
+
+
+@router.get("/limits", response_model=AssistantLimitsResponse)
+def assistant_limits(handler: AppHandler = Depends(get_state_service)) -> AssistantLimitsResponse:
+    """OSM: the assistant window's limits: in effect, defaults and the user's changes."""
+    return handler.assistant.limits()
+
+
+@router.put("/limits", response_model=AssistantLimitsResponse)
+def set_assistant_limits(req: AssistantLimitsRequest, handler: AppHandler = Depends(get_state_service)) -> AssistantLimitsResponse:
+    return handler.assistant.set_limits(req)
+
+
+@router.post("/conversations/{conversation_id}/compact", response_model=AssistantCompactResponse)
+async def compact_conversation(conversation_id: UUID, handler: AppHandler = Depends(get_state_service)) -> AssistantCompactResponse:
+    """OSM: summarize a long chat and continue from the summary and its latest exchange."""
+    return await handler.assistant.compact(str(conversation_id))
 
 
 @router.get("/server-models", response_model=AssistantServerModelsResponse)

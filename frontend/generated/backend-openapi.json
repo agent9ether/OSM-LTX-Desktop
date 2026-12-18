@@ -239,6 +239,39 @@
             ],
             "title": "Advancedcontrols"
           },
+          "assistantAutoCompact": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantautocompact"
+          },
+          "assistantHistoryKb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistanthistorykb"
+          },
+          "assistantJobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantjobs"
+          },
           "assistantLocalModel": {
             "anyOf": [
               {
@@ -250,6 +283,17 @@
               }
             ],
             "title": "Assistantlocalmodel"
+          },
+          "assistantModelRequests": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantmodelrequests"
           },
           "assistantParallelGemini": {
             "anyOf": [
@@ -277,6 +321,17 @@
               }
             ],
             "title": "Assistantprovider"
+          },
+          "assistantReplyTokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistantreplytokens"
           },
           "assistantServerApiKey": {
             "anyOf": [
@@ -310,6 +365,17 @@
               }
             ],
             "title": "Assistantserverurl"
+          },
+          "assistantToolCalls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistanttoolcalls"
           },
           "budgetMode": {
             "anyOf": [
@@ -902,6 +968,30 @@
         "title": "AssetListResponse",
         "type": "object"
       },
+      "AssistantCompactResponse": {
+        "description": "OSM: the summary a chat was compacted to, and its history size before and after (bytes).",
+        "properties": {
+          "after_bytes": {
+            "title": "After Bytes",
+            "type": "integer"
+          },
+          "before_bytes": {
+            "title": "Before Bytes",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "before_bytes",
+          "after_bytes"
+        ],
+        "title": "AssistantCompactResponse",
+        "type": "object"
+      },
       "AssistantConversation": {
         "properties": {
           "conversation_id": {
@@ -1005,6 +1095,226 @@
           "response"
         ],
         "title": "AssistantConversationTurn",
+        "type": "object"
+      },
+      "AssistantLimitOverrides": {
+        "properties": {
+          "history_kb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Kb"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jobs"
+          },
+          "model_requests": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Requests"
+          },
+          "reply_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Tokens"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Calls"
+          }
+        },
+        "title": "AssistantLimitOverrides",
+        "type": "object"
+      },
+      "AssistantLimitValues": {
+        "description": "OSM: the assistant's limits for one provider. history_kb is in thousands of bytes.",
+        "properties": {
+          "history_kb": {
+            "title": "History Kb",
+            "type": "integer"
+          },
+          "jobs": {
+            "title": "Jobs",
+            "type": "integer"
+          },
+          "model_requests": {
+            "title": "Model Requests",
+            "type": "integer"
+          },
+          "reply_tokens": {
+            "title": "Reply Tokens",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reply_tokens",
+          "history_kb",
+          "model_requests",
+          "tool_calls",
+          "jobs"
+        ],
+        "title": "AssistantLimitValues",
+        "type": "object"
+      },
+      "AssistantLimitsRequest": {
+        "additionalProperties": false,
+        "description": "OSM: limits from the assistant window. None (or left out) uses the provider's default.",
+        "properties": {
+          "auto_compact": {
+            "default": false,
+            "title": "Auto Compact",
+            "type": "boolean"
+          },
+          "history_kb": {
+            "anyOf": [
+              {
+                "maximum": 512.0,
+                "minimum": 16.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Kb"
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jobs"
+          },
+          "model_requests": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Requests"
+          },
+          "reply_tokens": {
+            "anyOf": [
+              {
+                "maximum": 32768.0,
+                "minimum": 1024.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Tokens"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "maximum": 96.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Calls"
+          }
+        },
+        "title": "AssistantLimitsRequest",
+        "type": "object"
+      },
+      "AssistantLimitsResponse": {
+        "description": "OSM: the limits in effect for the selected assistant, its defaults and the user's changes.",
+        "properties": {
+          "auto_compact": {
+            "title": "Auto Compact",
+            "type": "boolean"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/AssistantLimitValues"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/AssistantLimitValues"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/AssistantLimitOverrides"
+          },
+          "provider": {
+            "enum": [
+              "gemini",
+              "local",
+              "server"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "server_context_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Context Tokens"
+          }
+        },
+        "required": [
+          "provider",
+          "effective",
+          "defaults",
+          "overrides",
+          "auto_compact"
+        ],
+        "title": "AssistantLimitsResponse",
         "type": "object"
       },
       "AssistantModelDownloadProgress": {
@@ -16294,6 +16604,60 @@
         ]
       }
     },
+    "/api/assistant/conversations/{conversation_id}/compact": {
+      "post": {
+        "description": "OSM: summarize a long chat and continue from the summary and its latest exchange.",
+        "operationId": "compact_conversation_api_assistant_conversations__conversation_id__compact_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantCompactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Compact Conversation",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/assistant/conversations/{conversation_id}/queue": {
       "post": {
         "operationId": "enqueue_message_api_assistant_conversations__conversation_id__queue_post",
@@ -16468,6 +16832,97 @@
           }
         },
         "summary": "Remove Queued Message",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/limits": {
+      "get": {
+        "description": "OSM: the assistant window's limits: in effect, defaults and the user's changes.",
+        "operationId": "assistant_limits_api_assistant_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimitsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Assistant Limits",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "operationId": "set_assistant_limits_api_assistant_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantLimitsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimitsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Set Assistant Limits",
         "tags": [
           "assistant"
         ]

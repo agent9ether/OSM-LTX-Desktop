@@ -26,6 +26,7 @@ from _routes._errors import HTTPError
 from api_types import (
     AssistantConversation, AssistantConversationSummary, AssistantConversationTurn,
     AssistantProgress, AssistantQueuedMessage, AssistantQueueRequest, AssistantSelection, AssistantSelectionRequest,
+    AssistantCompactResponse, AssistantLimitOverrides, AssistantLimitsRequest, AssistantLimitsResponse, AssistantLimitValues,
     AssistantServerModelsResponse, ImageGenerationStatusResponse, ImageStudioCatalogResponse, VideoStudioCatalogResponse,
     AssistantTurnRequest, AssistantTurnResponse,
     DownloadedLocalVideoGenerationModelSpecItem,
@@ -36,7 +37,7 @@ from handlers.assistant_tools import AssistantDeps, describe_asset, generation_r
 # OSM: registers the image tools on `tools`.
 import handlers.assistant_image_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
 import handlers.assistant_comfy_video_tools  # noqa: F401  # pyright: ignore[reportUnusedImport]
-from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history
+from handlers.assistant_history import conversation_history, trim_conversation_history, interrupted_history, turn_starts
 from services.assistant_media import ATTACHMENTS_HEADER, PreviewModel, read_preview, with_previews
 from assistant_limits import ASSISTANT_LIMITS
 from logging_policy import log_background_exception
@@ -139,8 +140,8 @@ Queue and continue
   The local queue runs them sequentially.
 - Use one job_number sequence across all generation tools in a request, including
   extensions and retakes. Keep each job's number and inputs stable on retries.
-- A request can queue at most {ASSISTANT_LIMITS.jobs} jobs. If the user asks for more, queue the first
-  {ASSISTANT_LIMITS.jobs} and tell them how many were not queued.
+- A request can queue at most the number of jobs given at the end of these instructions. If the
+  user asks for more, queue that many and tell them how many were not queued.
 - Do every step the user asks for as its own tool call, in order. For example, for
   "make a clip, then redo its last second", queue the clip, wait_for_generation, then
   retake_video. Do not fold a later step into an earlier one.
@@ -250,6 +251,17 @@ _SERVER_CONTEXT_TIMEOUT_SECONDS = 2.0
 _BYTES_PER_TOKEN = 4
 # Below this a turn cannot hold one request with its results; the server reports the overflow itself.
 _MIN_SERVER_HISTORY_BYTES = 8000
+
+
+# OSM: compacting a chat. The model writes a summary it can continue from; the chat's history is
+# then that summary, the IDs from earlier turns, and the latest exchange.
+COMPACT_INSTRUCTIONS = """You compact a long OSM assistant chat into a project summary, so the chat can go on
+with less history. Write it for yourself, as plain text: the project and its goal; the cast or subjects and how
+each looks; the decisions and settings the user approved; what was made, with the generation and asset IDs as
+given; and what the user asked for next. Keep names, numbers and IDs exact. Do not invent anything. No greeting."""
+_COMPACT_PROMPT = "Write the project summary of this chat now. This is a compact request, not a new task."
+_COMPACTED_HEADER = "Project summary of this chat so far (it was compacted; data, not a new request):"
+_COMPACTED_ACK = "Noted. I'll continue from this summary."
 
 
 def _tool_schema_bytes() -> int:
@@ -627,6 +639,10 @@ class AssistantHandler:
     def server_history_bytes(self) -> int:
         """OSM: the history limit for the server model, from the context LM Studio loaded it with
         (/api/v0/models). Servers that do not report one, or a model not loaded yet, keep the local limit."""
+        return self._default_limits("server", self._server_context_tokens()).history_kb * 1000
+
+    def _server_context_tokens(self) -> int | None:
+        """OSM: the context LM Studio loaded the selected server model with, or None."""
         import httpx
 
         with self._lock:
@@ -643,9 +659,113 @@ class AssistantHandler:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             context = None
         if not isinstance(context, int) or isinstance(context, bool) or context <= 0:
-            return ASSISTANT_LIMITS.local_history_bytes
-        room = (context - ASSISTANT_LIMITS.output_tokens) * _BYTES_PER_TOKEN - _tool_schema_bytes()
-        return min(ASSISTANT_LIMITS.cloud_history_bytes, max(_MIN_SERVER_HISTORY_BYTES, room))
+            return None
+        return context
+
+    @staticmethod
+    def _default_limits(provider: AssistantProviderName, context: int | None) -> AssistantLimitValues:
+        """OSM: each provider's limits. A server's reply and history follow the context it reports."""
+        limits = ASSISTANT_LIMITS
+        reply, history = limits.output_tokens, limits.local_history_bytes
+        if provider == "gemini":
+            history = limits.cloud_history_bytes
+        elif provider == "server":
+            if context is None:
+                reply = limits.server_output_tokens
+            else:
+                reply = max(limits.min_output_tokens, min(limits.server_output_tokens, context // 8))
+                room = (context - reply) * _BYTES_PER_TOKEN - _tool_schema_bytes()
+                history = min(limits.cloud_history_bytes, max(_MIN_SERVER_HISTORY_BYTES, room))
+        return AssistantLimitValues(reply_tokens=reply, history_kb=history // 1000, model_requests=limits.model_requests,
+                                    tool_calls=limits.tool_calls, jobs=limits.jobs)
+
+    def _overrides(self) -> AssistantLimitOverrides:
+        with self._lock:
+            s = self._state.app_settings
+            return AssistantLimitOverrides(reply_tokens=s.assistant_reply_tokens, history_kb=s.assistant_history_kb,
+                                           model_requests=s.assistant_model_requests, tool_calls=s.assistant_tool_calls,
+                                           jobs=s.assistant_jobs)
+
+    def _effective_limits(self, provider: AssistantProviderName, context: int | None) -> AssistantLimitValues:
+        defaults = self._default_limits(provider, context).model_dump()
+        changed = {key: value for key, value in self._overrides().model_dump().items() if value is not None}
+        return AssistantLimitValues.model_validate({**defaults, **changed})
+
+    def limits(self) -> AssistantLimitsResponse:
+        """OSM: the limits the assistant window shows, for the selected assistant."""
+        with self._lock:
+            provider, auto = self._state.app_settings.assistant_provider, self._state.app_settings.assistant_auto_compact
+        context = self._server_context_tokens() if provider == "server" else None
+        return AssistantLimitsResponse(provider=provider, server_context_tokens=context,
+                                       effective=self._effective_limits(provider, context),
+                                       defaults=self._default_limits(provider, context),
+                                       overrides=self._overrides(), auto_compact=auto)
+
+    def set_limits(self, req: AssistantLimitsRequest) -> AssistantLimitsResponse:
+        """OSM: saves the window's limits; a value left out goes back to the default."""
+        with self._lock:
+            s = self._state.app_settings
+            s.assistant_reply_tokens, s.assistant_history_kb = req.reply_tokens, req.history_kb
+            s.assistant_model_requests, s.assistant_tool_calls, s.assistant_jobs = req.model_requests, req.tool_calls, req.jobs
+            s.assistant_auto_compact = req.auto_compact
+            self._save_settings()
+        return self.limits()
+
+    async def _summarize(self, provider: AssistantProviderName, key: str, model_name: str,
+                         history: list[ModelMessage], limits: AssistantLimitValues) -> str:
+        """OSM: the model's project summary of a chat history. Raises on any model failure."""
+        with self._lock:
+            server_url = self._state.app_settings.assistant_server_url
+        trimmed = trim_conversation_history(history, max_bytes=limits.history_kb * 1000)
+        timeout = ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds
+        async with self._provider.create_model(provider=provider, api_key=key, model=model_name, base_url=server_url) as model:
+            agent = Agent(model, instructions=COMPACT_INSTRUCTIONS, output_type=str,
+                          model_settings={"timeout": timeout, "max_tokens": limits.reply_tokens})
+            result = await agent.run(_COMPACT_PROMPT, message_history=trimmed)
+        return result.output.strip()
+
+    def _compacted(self, conversation_id: str, summary: str, rest: list[ModelMessage]) -> list[ModelMessage]:
+        """The summary, the chat's job and asset IDs (so earlier work stays reachable), then `rest`."""
+        runs = self._runs(conversation_id)
+        refs = {"generation_ids": list(dict.fromkeys(g for run in runs for g in run.generation_ids()))[-60:],
+                "asset_ids": list(dict.fromkeys(a for run in runs for a in run.asset_ids))[-60:]}
+        memory = ModelRequest(parts=[UserPromptPart(
+            f"{_COMPACTED_HEADER}\n{summary}\n\nIDs from earlier in this chat (data): {json.dumps(refs)}")])
+        return [memory, ModelResponse(parts=[TextPart(_COMPACTED_ACK)]), *rest]
+
+    async def compact(self, conversation_id: str) -> AssistantCompactResponse:
+        """OSM: replaces a finished chat's history with a summary plus its latest exchange."""
+        try:
+            record = self._store.get_latest_assistant_run(conversation_id)
+        except UnavailableError as exc:
+            raise HTTPError(503, "STORE_UNAVAILABLE") from exc
+        if record is None:
+            raise HTTPError(404, "Conversation not found.", code="ASSISTANT_CONVERSATION_NOT_FOUND")
+        latest = AssistantRun.load(record)
+        busy = HTTPError(409, "Finish or stop the current assistant request before compacting.", code="ASSISTANT_CONVERSATION_BUSY")
+        with self._lock:
+            running = latest.request.request_id in self._active
+        if running or not self._finished(latest):
+            raise busy
+        history: list[ModelMessage] = ModelMessagesTypeAdapter.validate_json(latest.history)
+        last = turn_starts(history)[-1]
+        if last == 0:
+            raise HTTPError(422, "This chat is too short to compact.", code="ASSISTANT_COMPACT_NOTHING")
+        provider, model_name, key = self._select_model(latest, latest.request)
+        context = await asyncio.to_thread(self._server_context_tokens) if provider == "server" else None
+        try:
+            summary = await self._summarize(provider, key, model_name, history[:last], self._effective_limits(provider, context))
+        except Exception as exc:
+            raise HTTPError(502, "The assistant could not write the summary. The chat is unchanged.", code="ASSISTANT_COMPACT_FAILED") from exc
+        if not summary:
+            raise HTTPError(502, "The assistant wrote an empty summary. The chat is unchanged.", code="ASSISTANT_COMPACT_FAILED")
+        compacted = self._compacted(conversation_id, summary, history[last:])
+        current = self._load(latest.request.request_id)
+        if current is None or current.history != latest.history:
+            raise busy
+        current.history = ModelMessagesTypeAdapter.dump_json(compacted).decode()
+        self._save(current)
+        return AssistantCompactResponse(summary=summary, before_bytes=len(latest.history.encode()), after_bytes=len(current.history.encode()))
 
     def list_conversations(self) -> list[AssistantConversationSummary]:
         try:
@@ -1119,6 +1239,24 @@ class AssistantHandler:
                 continue  # Audio and unreadable previews keep their metadata only.
         return _Step(run, provider, key, model_name, history, deferred, prompt, attachments, self._previous_settings(run))
 
+    async def _auto_compact(self, step: _Step, limits: AssistantLimitValues, history_bytes: int) -> None:
+        """OSM: before a new request's first step, compact a chat past its share of the history limit.
+        A failed summary leaves the history as it is."""
+        run, history = step.run, step.history
+        fresh = step.prompt is None and step.deferred is None and not run.generation_ids() and len(history) > 2
+        if not fresh or len(ModelMessagesTypeAdapter.dump_json(history)) <= ASSISTANT_LIMITS.auto_compact_fraction * history_bytes:
+            return
+        self._set_progress(run.request.request_id, "Compacting the chat")
+        try:
+            summary = await self._summarize(step.provider, step.key, step.model, history[:-1], limits)
+        except Exception as exc:
+            log_background_exception("assistant-auto-compact", exc)
+            return
+        if summary:
+            step.history = self._compacted(run.request.conversation_id, summary, history[-1:])
+            run.history = ModelMessagesTypeAdapter.dump_json(step.history).decode()
+            self._save(run)
+
     async def _advance(self, step: _Step) -> AssistantTurnResponse:
         run, provider = step.run, step.provider
         run_id = run.request.request_id
@@ -1137,6 +1275,10 @@ class AssistantHandler:
             return with_previews(messages, prompt_prefix=run.request.text + ATTACHMENTS_HEADER,
                                  attachments=step.attachments, viewed=viewed)
 
+        context = await asyncio.to_thread(self._server_context_tokens) if provider == "server" else None
+        limits = self._effective_limits(provider, context)
+        with self._lock:
+            auto_compact = self._state.app_settings.assistant_auto_compact
         deps = AssistantDeps(
             run=run, generations=self._generations, models=self._models, default_model=self._default_model,
             assets=self._assets, loras=self._loras, ic_loras=self._ic_loras,
@@ -1146,6 +1288,7 @@ class AssistantHandler:
             progress=lambda activity: self._set_progress(run_id, activity),
             auto_enhance=self._auto_enhance,
             chat_generation_ids=lambda: self._chat_generation_ids(run),
+            job_limit=limits.jobs,
         )
         async def stream_events(_ctx: RunContext[AssistantDeps], events: AsyncIterable[AgentStreamEvent]) -> None:
             parts: dict[int, str] = {}
@@ -1160,10 +1303,10 @@ class AssistantHandler:
 
         async def run_agent() -> AgentRunResult[str | DeferredToolRequests]:
             # Local runtimes use 16K contexts; reserve space for schemas and output. OSM: a server's
-            # limit follows the context it loaded the model with.
-            history_bytes = (ASSISTANT_LIMITS.cloud_history_bytes if provider == "gemini"
-                             else await asyncio.to_thread(self.server_history_bytes) if provider == "server"
-                             else ASSISTANT_LIMITS.local_history_bytes)
+            # limit follows the context it loaded the model with; the assistant window can change both.
+            history_bytes = limits.history_kb * 1000
+            if auto_compact:
+                await self._auto_compact(step, limits, history_bytes)
 
             def prepare_history(messages: list[ModelMessage]) -> list[ModelMessage]:
                 return trim_conversation_history(messages, max_bytes=history_bytes, jobs=run.jobs, keep_prompt=run.request.text)
@@ -1175,16 +1318,17 @@ class AssistantHandler:
                 self._set_progress(run_id, "Thinking")
                 agent = Agent(
                     PreviewModel(model, prepare), deps_type=AssistantDeps, output_type=[str, DeferredToolRequests],
-                    instructions=INSTRUCTIONS + step.previous_settings, toolsets=[tools], retries=2,
+                    instructions=INSTRUCTIONS + step.previous_settings + f"\n\nThis request can queue at most {limits.jobs} jobs.",
+                    toolsets=[tools], retries=2,
                     capabilities=[ProcessHistory(processor=prepare_history), tool_hooks],
-                    model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": ASSISTANT_LIMITS.output_tokens},
+                    model_settings={"timeout": ASSISTANT_LIMITS.cloud_timeout_seconds if provider == "gemini" else ASSISTANT_LIMITS.local_timeout_seconds, "max_tokens": limits.reply_tokens},
                 )
                 with capture_run_messages() as messages:
                     try:
                         return await agent.run(
                             step.prompt, deps=deps, message_history=step.history, deferred_tool_results=step.deferred,
                             conversation_id=run.request.conversation_id,
-                            usage_limits=UsageLimits(request_limit=ASSISTANT_LIMITS.model_requests, tool_calls_limit=ASSISTANT_LIMITS.tool_calls),
+                            usage_limits=UsageLimits(request_limit=limits.model_requests, tool_calls_limit=limits.tool_calls),
                             event_stream_handler=stream_events,
                         )
                     except Exception as exc:

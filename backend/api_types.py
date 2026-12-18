@@ -2727,6 +2727,57 @@ class AssistantSelectionRequest(BaseModel):
     server_api_key: str | None = Field(default=None, max_length=500)
 
 
+class AssistantLimitValues(BaseModel):
+    """OSM: the assistant's limits for one provider. history_kb is in thousands of bytes."""
+
+    reply_tokens: int
+    history_kb: int
+    model_requests: int
+    tool_calls: int
+    jobs: int
+
+
+class AssistantLimitsRequest(BaseModel):
+    """OSM: limits from the assistant window. None (or left out) uses the provider's default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reply_tokens: int | None = Field(default=None, ge=ASSISTANT_LIMITS.min_output_tokens, le=ASSISTANT_LIMITS.max_output_tokens)
+    history_kb: int | None = Field(default=None, ge=ASSISTANT_LIMITS.min_history_kb, le=ASSISTANT_LIMITS.max_history_kb)
+    model_requests: int | None = Field(default=None, ge=1, le=ASSISTANT_LIMITS.max_model_requests)
+    tool_calls: int | None = Field(default=None, ge=1, le=ASSISTANT_LIMITS.max_tool_calls)
+    jobs: int | None = Field(default=None, ge=1, le=ASSISTANT_LIMITS.max_jobs)
+    auto_compact: bool = False
+
+
+class AssistantLimitOverrides(BaseModel):
+    reply_tokens: int | None = None
+    history_kb: int | None = None
+    model_requests: int | None = None
+    tool_calls: int | None = None
+    jobs: int | None = None
+
+
+class AssistantLimitsResponse(BaseModel):
+    """OSM: the limits in effect for the selected assistant, its defaults and the user's changes."""
+
+    provider: AssistantProviderKind
+    # The context the server loaded its model with (LM Studio), or None.
+    server_context_tokens: int | None = None
+    effective: AssistantLimitValues
+    defaults: AssistantLimitValues
+    overrides: AssistantLimitOverrides
+    auto_compact: bool
+
+
+class AssistantCompactResponse(BaseModel):
+    """OSM: the summary a chat was compacted to, and its history size before and after (bytes)."""
+
+    summary: str
+    before_bytes: int
+    after_bytes: int
+
+
 class AssistantServerModelsResponse(BaseModel):
     """OSM: the models an OpenAI-compatible assistant server offers (its /models list)."""
 
