@@ -98,3 +98,15 @@ describe('comfy scene inputs', () => {
     assert.deepEqual([inputs.width, inputs.height], [544, 960])
   })
 })
+
+describe('H3 clip length', () => {
+  // Bug: a 20 s storyboard scene on H3 renders at 7.3 s instead of H3's 15 s maximum.
+  it('renders a 20 s scene on H3 at 15 s', () => {
+    let project = makeProject()
+    let id: string
+    ;[project, id] = withCharacter(project, 'Mei')
+    project = withScene(project, { ingredientIds: [id], duration: 20 })
+    const inputs = video.comfySceneInputs(project, project.scenes[0], { ...H3_DEFAULTS, maxSeconds: 15 }, 'C:/refs/Mei.png')
+    assert.equal(inputs.durationSeconds, 15)
+  })
+})

@@ -3078,6 +3078,8 @@ COMFY_VIDEO_MAX_LORAS = 4
 COMFY_VIDEO_MAX_REFERENCES = 5
 COMFY_VIDEO_MIN_SIDE = 256
 COMFY_VIDEO_MAX_SIDE = 1920
+# OSM: the longest ComfyUI clip any family takes (H3); each family has its own, lower or equal, maximum.
+COMFY_VIDEO_MAX_SECONDS = 15.0
 
 
 class ComfyVideoParams(BaseModel):
@@ -3098,7 +3100,7 @@ class ComfyVideoParams(BaseModel):
     fast: bool = True
     width: int = Field(default=832, ge=COMFY_VIDEO_MIN_SIDE, le=COMFY_VIDEO_MAX_SIDE)
     height: int = Field(default=480, ge=COMFY_VIDEO_MIN_SIDE, le=COMFY_VIDEO_MAX_SIDE)
-    durationSeconds: float = Field(default=5.0, ge=1.0, le=10.0)
+    durationSeconds: float = Field(default=5.0, ge=1.0, le=COMFY_VIDEO_MAX_SECONDS)
     # None uses the family default (fewer steps when fast).
     steps: int | None = Field(default=None, ge=1, le=100)
     cfg: float | None = Field(default=None, ge=0.0, le=30.0)

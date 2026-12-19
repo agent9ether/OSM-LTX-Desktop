@@ -738,3 +738,81 @@ def test_only_ltx_multi_subject_reference_reports_voice_slots(client) -> None:
     families = client.get("/api/video-studio/catalog").json()["families"]
     assert {f["family"]: f["voiceSlots"] for f in families if f["voiceSlots"]} == {"ltx25-msr": 2}
 
+
+# --- OSM: H3 up to 15 s ---------------------------------------------------------------------------
+
+H3_GGUF = "MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf"
+
+
+def _h3_body(client, tmp_path: Path, seconds: float) -> dict[str, object]:
+    face = _image_asset(client, tmp_path, f"face{seconds}.png")
+    return _body(references=(face,), model=H3_GGUF, family="h3", source="unet_gguf", width=544, height=960,
+                 durationSeconds=seconds)
+
+
+def test_a_15_second_h3_clip_gets_362_frames() -> None:
+    """Bug: a 15 s H3 clip is still cut to 7.3 s, or misses H3's 5+17k frame grid."""
+    assert frame_count("h3", 15.0) == 362
+
+
+def test_a_16_second_h3_clip_is_refused_not_cut_short(client, tmp_path: Path) -> None:
+    """Bug: a 16 s H3 clip is quietly cut to the maximum instead of refused."""
+    body = _h3_body(client, tmp_path, 15.0)
+    body["params"]["durationSeconds"] = 16.0  # pyright: ignore[reportIndexIssue]
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "at most 15 seconds" in response.text or "less than or equal to 15" in response.text
+
+
+def test_ltx_multi_subject_reference_still_stops_at_10_seconds(client, tmp_path: Path) -> None:
+    """Bug: raising the API limit lets LTX multi-subject reference run 15 s."""
+    face = _image_asset(client, tmp_path, "face.png")
+    body = _body(references=(face,), model=LTX, family="ltx25-msr", source="diffusion_models", durationSeconds=15.0)
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "at most 10 seconds" in response.text
+
+
+@pytest.mark.parametrize(("family", "model", "seconds", "limit"), [
+    ("wan22-i2v", "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf", 8.0, "7.5"),
+    ("wan22-ti2v", "wan2.2_ti2v_5B_fp16.safetensors", 6.0, "5"),
+])
+def test_wan_models_keep_their_own_limits(client, tmp_path: Path, family: str, model: str, seconds: float, limit: str) -> None:
+    """Bug: the Wan models lose their own maximum length after the change."""
+    start = _image_asset(client, tmp_path, "start.png")
+    source = "unet_gguf" if model.endswith(".gguf") else "diffusion_models"
+    response = client.post(_CREATE, json=_body(start, model=model, family=family, source=source, durationSeconds=seconds))
+    assert response.status_code == 422
+    assert f"at most {limit} seconds" in response.text
+
+
+def test_the_catalog_reports_15_seconds_for_h3(client) -> None:
+    """Bug: the model list still says H3 stops at 7.3 s, so the page and assistant cap it there."""
+    families = {f["family"]: f for f in client.get("/api/video-studio/catalog").json()["families"]}
+    assert families["h3"]["maxSeconds"] == 15.0
+
+
+def test_a_long_h3_clip_needs_more_free_ram_and_is_refused_where_a_short_one_starts(client, test_state, tmp_path: Path) -> None:
+    """Bug: the RAM check ignores length, so a 15 s clip starts on a 5 s budget and runs out at the floor."""
+    assert min_free_ram_gb("h3", "unet_gguf", H3_GGUF, 15.0) > min_free_ram_gb("h3", "unet_gguf", H3_GGUF, 5.2) + 4
+    short = _Run(client, tmp_path, test_state, ram=[24.0], released=False)
+    short.fake.folders = {"loras": ("minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",)}
+    short.spec = _h3_body(client, tmp_path, 5.2)
+    short.execute(_EndSession(short.events))
+    assert "submit" in short.fake.calls
+    long = _Run(client, tmp_path, test_state, ram=[24.0], released=False)
+    long.fake.folders = {"loras": ("minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",)}
+    long.spec = _h3_body(client, tmp_path, 15.0)
+    with pytest.raises(CapabilityFailedError) as caught:
+        long.execute(FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert "submit" not in long.fake.calls
+
+
+def test_the_catalog_ram_figure_matches_what_a_default_length_job_checks(client, fake_services) -> None:
+    """Bug: the RAM shown in the model list differs from what a default-length job is checked against."""
+    fake = fake_services.comfyui_client
+    fake.folders = {"unet_gguf": (H3_GGUF,), "loras": ("minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors",)}
+    models = {m["name"]: m for m in client.get("/api/video-studio/catalog").json()["models"]}
+    assert models[H3_GGUF]["minFreeRamGb"] == min_free_ram_gb("h3", "unet_gguf", H3_GGUF, 5.2)
+

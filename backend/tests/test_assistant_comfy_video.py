@@ -155,9 +155,17 @@ def test_named_settings_override_the_model_defaults(client, setup_agent, comfy):
 # 7
 def test_a_clip_longer_than_the_family_allows_is_refused_with_the_maximum(client, test_state, tmp_path, setup_agent, comfy):
     provider, _ = setup_agent
-    body, _ = run(client, provider, video_call({"model": H3, "duration_seconds": 10.0}, references=[image(client, tmp_path)]))
+    """Bug: the assistant accepts a 16 s H3 clip instead of sending it back with the 15 s maximum."""
+    body, _ = run(client, provider, video_call({"model": H3, "duration_seconds": 16.0}, references=[image(client, tmp_path)]))
     assert nothing_queued(test_state)
-    assert "at most 7.3 seconds" in saved_history(test_state, body["request_id"])
+    assert "at most 15 seconds" in saved_history(test_state, body["request_id"])
+
+
+def test_the_assistant_queues_a_15_second_h3_clip(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the assistant refuses a 15 s H3 clip with the old 7.3 s limit."""
+    provider, _ = setup_agent
+    _, response = run(client, provider, video_call({"model": H3, "duration_seconds": 15.0}, references=[image(client, tmp_path)]))
+    assert last_generation(response, client)["spec"]["params"]["durationSeconds"] == 15.0
 
 
 # 8

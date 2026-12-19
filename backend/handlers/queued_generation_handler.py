@@ -761,6 +761,9 @@ class QueuedGenerationHandler:
     ) -> Generation:
         """OSM: queue a clip on the user's ComfyUI. It runs on the local lane, so it waits for OSM's own jobs."""
         info = COMFY_VIDEO_FAMILIES[req.params.family]
+        if req.params.durationSeconds > info.max_seconds:
+            raise HTTPError(422, f"{info.label} makes clips of at most {info.max_seconds:g} seconds.",
+                            code="INVALID_GENERATION_SPEC")
         start = req.inputs.startFrame
         if start is not None:
             self._require_image_asset(start.assetId, slot="startFrame")
