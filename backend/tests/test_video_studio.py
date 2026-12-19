@@ -523,3 +523,86 @@ def test_free_now_restarts_comfyui_when_the_addon_is_missing(client, test_state,
 def test_ltx_gguf_ram_need_covers_what_it_used(name: str, need: float) -> None:
     """Bug: the estimate is below what the build used, so a job starts and runs the PC out of RAM."""
     assert min_free_ram_gb("ltx25-msr", "unet_gguf", name) >= need
+
+
+# --- OSM: the background slot of LTX multi-subject reference -----------------------------------
+
+
+def _msr_body(references: tuple[str, ...], background: str | None, **params: object) -> dict[str, object]:
+    body = _body(references=references, **{"model": LTX, "family": "ltx25-msr", "source": "diffusion_models", **params})
+    body["inputs"]["background"] = {"assetId": background} if background else None  # pyright: ignore[reportIndexIssue]
+    return body
+
+
+def _slot_images(graph: Graph) -> dict[str, object]:
+    guide = _nodes(graph, MSR_NODE)[0]
+    inputs = graph[guide]["inputs"]  # pyright: ignore[reportIndexIssue]
+    return {slot: _input(graph, _upstream(graph, guide, slot), "image")
+            for slot in ("pic1", "pic2", "pic3", "pic4", "background") if slot in inputs}
+
+
+def test_the_chosen_background_goes_to_the_background_slot_not_a_subject_slot() -> None:
+    """Bug: the background lands in the next free subject slot (pic2) instead of the background slot."""
+    graph = plan_video(_msr(), start_frame=None, references=["osm/girl.png"], seed=3, loras=[MSR_LORA],
+                       background="osm/room.png").graph
+    assert _slot_images(graph) == {"pic1": "osm/girl.png", "background": "osm/room.png"}
+
+
+def test_a_background_keeps_the_subjects_in_slots_1_and_2_in_order() -> None:
+    """Bug: choosing a background shifts or reorders the subjects."""
+    graph = plan_video(_msr(), start_frame=None, references=["osm/a.png", "osm/b.png"], seed=3, loras=[MSR_LORA],
+                       background="osm/room.png").graph
+    assert _slot_images(graph) == {"pic1": "osm/a.png", "pic2": "osm/b.png", "background": "osm/room.png"}
+
+
+def test_a_background_and_5_subjects_is_refused(client, tmp_path: Path) -> None:
+    """Bug: 5 subjects plus a background is queued, though only 4 subject slots exist."""
+    refs = tuple(_image_asset(client, tmp_path, f"s{i}.png") for i in range(5))
+    room = _image_asset(client, tmp_path, "room.png")
+    response = client.post(_CREATE, json=_msr_body(refs, room))
+    assert response.status_code == 422
+    assert "at most 4 reference images besides the background" in response.text
+    with pytest.raises(CapabilityFailedError):
+        plan_video(_msr(), start_frame=None, references=[f"osm/{i}.png" for i in range(5)], seed=3, loras=[MSR_LORA],
+                   background="osm/room.png")
+
+
+def test_a_background_on_h3_is_refused_not_ignored(client, tmp_path: Path) -> None:
+    """Bug: a background sent with H3 (no background slot) is silently dropped."""
+    face, room = _image_asset(client, tmp_path, "face.png"), _image_asset(client, tmp_path, "room.png")
+    body = _msr_body((face,), room, model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3", source="unet_gguf")
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "has no background slot" in response.text
+
+
+def test_a_background_without_a_subject_is_refused(client, tmp_path: Path) -> None:
+    """Bug: a background alone is queued, but the model needs at least one subject (pic1)."""
+    response = client.post(_CREATE, json=_msr_body((), _image_asset(client, tmp_path, "room.png")))
+    assert response.status_code == 422
+    assert "needs at least one reference image" in response.text
+
+
+def test_the_background_image_is_uploaded_and_wired_to_the_background_slot(client, test_state, tmp_path: Path) -> None:
+    """Bug: the background is lost between the request and the run (never uploaded to ComfyUI)."""
+    run = _Run(client, tmp_path, test_state, ram=[60.0])
+    run.fake.folders = {"loras": (MSR_LORA,)}
+    girl, room = _image_asset(client, tmp_path, "girl.png"), _image_asset(client, tmp_path, "room.png")
+    run.spec = _msr_body((girl,), room)
+    run.execute(_EndSession(run.events))
+    girl_upload, room_upload = (f"osm/{Path(p).name}" for p in run.fake.uploaded)
+    graph = run.fake.submitted[0]
+    assert _slot_images(graph) == {"pic1": girl_upload, "background": room_upload}  # pyright: ignore[reportArgumentType]
+
+
+def test_without_a_background_the_5th_reference_still_fills_the_background_slot() -> None:
+    """Bug (regression): with no background chosen, the 5th reference no longer reaches the background slot."""
+    names = [f"osm/{n}.png" for n in ("a", "b", "c", "d", "e")]
+    graph = plan_video(_msr(), start_frame=None, references=names, seed=3, loras=[MSR_LORA]).graph
+    assert _slot_images(graph) == dict(zip(("pic1", "pic2", "pic3", "pic4", "background"), names))
+
+
+def test_only_ltx_multi_subject_reference_reports_a_background_slot(client) -> None:
+    """Bug: the catalog says H3 or Wan have a background slot, so the page offers the toggle there."""
+    families = client.get("/api/video-studio/catalog").json()["families"]
+    assert {f["family"] for f in families if f["backgroundSlot"]} == {"ltx25-msr"}

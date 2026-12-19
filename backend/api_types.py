@@ -3114,6 +3114,9 @@ class ComfyVideoInputs(BaseModel):
     references: list[InputAssetRef] = Field(
         default_factory=lambda: list[InputAssetRef](), max_length=COMFY_VIDEO_MAX_REFERENCES
     )
+    # OSM: the place, for a family with a background slot (LTX multi-subject reference).
+    # The references then fill the subject slots only.
+    background: InputAssetRef | None = None
 
 
 class CreateComfyVideoRequest(BaseModel):
@@ -3152,6 +3155,8 @@ class ComfyVideoFamilyDefaults(BaseModel):
     hasAudio: bool
     # The most reference images this family takes.
     maxReferences: int
+    # OSM: one image can go to its own background slot (then at most maxReferences - 1 subjects).
+    backgroundSlot: bool = False
 
 
 class VideoStudioCatalogResponse(BaseModel):

@@ -328,3 +328,52 @@ def test_msr_takes_5_references_and_is_not_queued_without_one(client, test_state
     spec = last_generation(response, client)["spec"]
     assert spec["params"]["family"] == "ltx25-msr"
     assert spec["inputs"]["references"] == [{"assetId": asset_id} for asset_id in refs]
+
+
+# --- OSM: background_asset_id for LTX multi-subject reference ---
+
+LTX_MSR = "ltx-2.5-22b-distilled-Q5_K_M.gguf"
+
+
+def _with_msr(comfy):
+    comfy.folders = {**comfy.folders, "unet_gguf": (*comfy.folders["unet_gguf"], LTX_MSR),
+                     "loras": (*comfy.folders["loras"], "LTX-2.5-Licon-MSR-V2.safetensors")}
+    comfy.nodes = {"ComfyUILTX25MSRMultiReferenceGuide"}
+
+
+def background_call(params, references, background, job_number=1):
+    return call("generate_comfyui_video", {
+        "params": {"prompt": "A lighthouse keeper walks along the cliff at dusk", **params}, "job_number": job_number,
+        "reference_asset_ids": references, "background_asset_id": background,
+    })
+
+
+def test_the_assistant_passes_the_background_on_to_the_job(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the tool drops background_asset_id, so the place goes nowhere."""
+    provider, _ = setup_agent
+    _with_msr(comfy)
+    girl, room = image(client, tmp_path, "girl.png"), image(client, tmp_path, "room.png")
+    _, response = run(client, provider, background_call({"model": LTX_MSR}, [girl], room))
+    inputs = last_generation(response, client)["spec"]["inputs"]
+    assert inputs["references"] == [{"assetId": girl}] and inputs["background"] == {"assetId": room}
+
+
+def test_the_assistant_refuses_a_background_for_a_model_without_the_slot(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: a background for H3 is accepted (and dropped) instead of sent back."""
+    provider, _ = setup_agent
+    face, room = image(client, tmp_path, "face.png"), image(client, tmp_path, "room.png")
+    body, _ = run(client, provider, background_call({"model": H3}, [face], room))
+    assert "has no background slot" in saved_history(test_state, body["request_id"])
+    assert nothing_queued(test_state)
+
+
+def test_the_assistant_refuses_a_background_that_is_not_an_image(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: a sound file is accepted as the background."""
+    provider, _ = setup_agent
+    _with_msr(comfy)
+    face = image(client, tmp_path, "face.png")
+    sound = ingest(client, _wav(tmp_path / "sound.wav"))["id"]
+    body, _ = run(client, provider, background_call({"model": LTX_MSR}, [face], sound))
+    assert "must be an image" in saved_history(test_state, body["request_id"])
+    assert nothing_queued(test_state)
+

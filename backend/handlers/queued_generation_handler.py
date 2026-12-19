@@ -766,6 +766,12 @@ class QueuedGenerationHandler:
             self._require_image_asset(start.assetId, slot="startFrame")
         for ref in req.inputs.references:
             self._require_image_asset(ref.assetId, slot="reference")
+        background = req.inputs.background
+        if background is not None:
+            self._require_image_asset(background.assetId, slot="background")
+            if not info.background_slot:
+                raise HTTPError(422, f"{info.label} has no background slot: add the place as a reference image.",
+                                code="INVALID_GENERATION_SPEC")
         if info.start_frame == "required" and start is None:
             raise HTTPError(422, f"{info.label} starts from an image: add a start frame.", code="INVALID_GENERATION_SPEC")
         if info.start_frame == "none" and start is not None:
@@ -774,8 +780,10 @@ class QueuedGenerationHandler:
             raise HTTPError(422, f"{info.label} needs at least one reference image.", code="INVALID_GENERATION_SPEC")
         if info.references == "none" and req.inputs.references:
             raise HTTPError(422, f"{info.label} does not take reference images.", code="INVALID_GENERATION_SPEC")
-        if len(req.inputs.references) > info.max_references:
-            raise HTTPError(422, f"{info.label} takes at most {info.max_references} reference images.", code="INVALID_GENERATION_SPEC")
+        most = info.max_references - (1 if background is not None else 0)
+        if len(req.inputs.references) > most:
+            extra = " besides the background" if background is not None else ""
+            raise HTTPError(422, f"{info.label} takes at most {most} reference images{extra}.", code="INVALID_GENERATION_SPEC")
         spec: dict[str, JsonValue] = {
             "params": req.params.model_dump(mode="json"),
             "inputs": req.inputs.model_dump(mode="json"),

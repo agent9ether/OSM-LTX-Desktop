@@ -19,6 +19,8 @@ import {
   type VideoModelEntry,
   type VideoStudioCatalog,
   addReferences,
+  keepBackground,
+  referenceInputs,
   clampSeconds,
   expectedWait,
   videoFormError,
@@ -65,6 +67,8 @@ export function VideoStudioScreen() {
   const [loras, setLoras] = useState<LoraRow[]>([])
   const [startFrame, setStartFrame] = useState<string | null>(null)
   const [references, setReferences] = useState<string[]>([])
+  // OSM: which reference is the place, for a family with a background slot.
+  const [backgroundPick, setBackgroundPick] = useState<string | null>(null)
   const [orientation, setOrientation] = useState<Orientation>('portrait')
   const [seconds, setSeconds] = useState(5)
   const [fast, setFast] = useState(true)
@@ -113,8 +117,10 @@ export function VideoStudioScreen() {
     setOrientation(next.height > next.width ? 'portrait' : 'landscape')
     if (next.startFrame === 'none') setStartFrame(null)
     if (next.references === 'none') setReferences([])
+    if (!next.backgroundSlot) setBackgroundPick(null)
   }
 
+  const background = keepBackground(backgroundPick, references, defaults)
   const size = defaults ? videoSize(defaults, orientation) : null
   const error = videoFormError({ prompt, model, defaults, startFrame, references: references.length, loras })
   const canGenerate = !busy && error === null && catalog !== null && catalog.comfyuiReachable
@@ -127,7 +133,9 @@ export function VideoStudioScreen() {
     const key = `${Date.now()}-${Math.random()}`
     try {
       const startId = startFrame ? await assetIdFor(startFrame) : null
-      const referenceIds = await Promise.all(references.map(assetIdFor))
+      const chosen = referenceInputs(references, background, defaults)
+      const referenceIds = await Promise.all(chosen.subjects.map(assetIdFor))
+      const backgroundId = chosen.background ? await assetIdFor(chosen.background) : null
       const result = await ApiClient.createComfyVideo({
         contract_version: 1,
         params: {
@@ -149,6 +157,7 @@ export function VideoStudioScreen() {
         inputs: {
           startFrame: startId ? { assetId: startId } : null,
           references: referenceIds.map((assetId) => ({ assetId })),
+          background: backgroundId ? { assetId: backgroundId } : null,
         },
       })
       const job: Job = result.ok
@@ -249,6 +258,12 @@ export function VideoStudioScreen() {
                   <img src={pathToFileUrl(path)} alt="Reference" />
                   <button type="button" className={styles.iconButton} aria-label="Remove reference"
                     onClick={() => setReferences((current) => current.filter((p) => p !== path))}><X size={12} /></button>
+                  {defaults.backgroundSlot ? (
+                    <button type="button" className={`${videoStyles.backgroundToggle} ${background === path ? videoStyles.backgroundOn : ''}`}
+                      aria-pressed={background === path}
+                      title={background === path ? 'This image is the place (background slot)' : 'Use this image as the place (background slot)'}
+                      onClick={() => setBackgroundPick(background === path ? null : path)}>Background</button>
+                  ) : null}
                 </div>
               ))}
             </div>

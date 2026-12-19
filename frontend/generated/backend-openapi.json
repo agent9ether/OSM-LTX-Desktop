@@ -2847,6 +2847,11 @@
       },
       "ComfyVideoFamilyDefaults": {
         "properties": {
+          "backgroundSlot": {
+            "default": false,
+            "title": "Backgroundslot",
+            "type": "boolean"
+          },
           "cfg": {
             "title": "Cfg",
             "type": "number"
@@ -2955,6 +2960,16 @@
       "ComfyVideoInputs": {
         "additionalProperties": false,
         "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputAssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "references": {
             "items": {
               "$ref": "#/components/schemas/InputAssetRef"

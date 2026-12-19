@@ -106,6 +106,8 @@ class _FamilyInfo:
     uses_negative: bool
     has_audio: bool
     max_references: int = 3
+    # OSM: the last slot takes a place picture of its own (`background`).
+    background_slot: bool = False
 
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
@@ -117,7 +119,7 @@ FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
     "wan21-t2v": _FamilyInfo("Wan 2.1 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 25, 6.0, 4, "none", "none", True, False),
     # OSM: the distilled 22B model runs its fixed 8-step schedule at cfg 1, with sound.
     "ltx25-msr": _FamilyInfo("LTX 2.5 multi-subject reference (picture and sound)", 832, 480, 24, 5.0, 10.0, 8, 1.0, 8,
-                             "none", "required", True, True, max_references=len(MSR_SLOTS)),
+                             "none", "required", True, True, max_references=len(MSR_SLOTS), background_slot=True),
 }
 
 # Free RAM (GB) a job needs before it starts, measured on a 48 GB PC with OSM open (~30 GB free).
@@ -276,6 +278,7 @@ def family_defaults(loras: Sequence[str]) -> list[ComfyVideoFamilyDefaults]:
             usesNegativePrompt=info.uses_negative,
             hasAudio=info.has_audio,
             maxReferences=info.max_references,
+            backgroundSlot=info.background_slot,
         )
         for family, info in FAMILIES.items()
     ]
@@ -368,10 +371,13 @@ def plan_video(
     references: Sequence[str],
     seed: int,
     loras: Sequence[str],
+    background: str | None = None,
 ) -> VideoPlan:
     """The ComfyUI workflow for one clip. Images are names ComfyUI's LoadImage takes."""
     family = params.family
     info = FAMILIES[family]
+    if background is not None and not info.background_slot:
+        raise CapabilityFailedError(f"{info.label} has no background slot.", code=COMFYUI_FAILED)
     if info.start_frame == "required" and start_frame is None:
         raise CapabilityFailedError(f"{info.label} starts from an image: add a start frame.", code=COMFYUI_FAILED)
     if family == "h3" and not references:
@@ -387,7 +393,7 @@ def plan_video(
     b = GraphBuilder()
 
     if family == "ltx25-msr":
-        return _ltx_msr(b, params, references, seed, loras, frames)
+        return _ltx_msr(b, params, references, seed, loras, frames, background)
 
     if family == "h3":
         width, height = _snap(params.width, 32), _snap(params.height, 32)
@@ -535,7 +541,8 @@ def plan_video(
 
 
 def _ltx_msr(
-    b: GraphBuilder, params: ComfyVideoParams, references: Sequence[str], seed: int, loras: Sequence[str], frames: int
+    b: GraphBuilder, params: ComfyVideoParams, references: Sequence[str], seed: int, loras: Sequence[str], frames: int,
+    background: str | None = None,
 ) -> VideoPlan:
     """OSM: LTX 2.5 with the Licon MSR LoRA: each reference gets its own learned slot in the video latent.
     One pass of the MSR sample workflow's first stage, with picture and sound."""
@@ -546,8 +553,13 @@ def _ltx_msr(
                                     code=COMFYUI_UNAVAILABLE)
     if not references:
         raise CapabilityFailedError(f"{info.label} needs at least one reference image.", code=COMFYUI_FAILED)
-    if len(references) > info.max_references:
-        raise CapabilityFailedError(f"{info.label} takes at most {info.max_references} reference images.", code=COMFYUI_FAILED)
+    subject_slots = MSR_SLOTS[:-1] if background is not None else MSR_SLOTS
+    if len(references) > len(subject_slots):
+        raise CapabilityFailedError(
+            f"{info.label} takes at most {len(subject_slots)} reference images"
+            + (" besides the background." if background is not None else "."),
+            code=COMFYUI_FAILED,
+        )
     width, height = _snap(params.width, 32), _snap(params.height, 32)
     base = _with_loras(b, _load_model(b, params.model, params.source), (), params)
     msr = b.add(MSR_LORA_NODE, model=base, lora_name=lora, strength_model=1.0)
@@ -558,7 +570,9 @@ def _ltx_msr(
     negative = b.add("CLIPTextEncode", clip=clip, text=params.negativePrompt.strip() or LTX_DEFAULT_NEGATIVE)
     cond = b.add("LTXVConditioning", positive=positive, negative=negative, frame_rate=float(info.fps))
     empty = b.add("EmptyLTXVLatentVideo", width=width, height=height, length=frames, batch_size=1)
-    pictures = {slot: b.add("LoadImage", image=name) for slot, name in zip(MSR_SLOTS, references)}
+    pictures = {slot: b.add("LoadImage", image=name) for slot, name in zip(subject_slots, references)}
+    if background is not None:
+        pictures[MSR_SLOTS[-1]] = b.add("LoadImage", image=background)
     guide = b.add(MSR_GUIDE_NODE, positive=cond, negative=output(cond, 1), vae=video_vae, latent=empty,
                   msr_parameters=output(msr, 1), strength=1.0, reference_frames="33", use_tiled_encode=False,
                   tile_size=256, tile_overlap=64, **pictures)
@@ -642,6 +656,7 @@ class ComfyVideoExecutor:
             raise ValueError("comfy-video requires a single 'output' allocation")
         start_path = self._image_path(inputs.startFrame.assetId, "start frame") if inputs.startFrame else None
         reference_paths = [self._image_path(ref.assetId, "reference image") for ref in inputs.references]
+        background_path = self._image_path(inputs.background.assetId, "background image") if inputs.background else None
         client = self._client()
         if client is None:
             raise CapabilityFailedError("ComfyUI videos are not available in this build.", code=COMFYUI_UNAVAILABLE)
@@ -651,9 +666,11 @@ class ComfyVideoExecutor:
             loras = client.list_models(base_url, "loras")
             start = client.upload_image(base_url, start_path) if start_path else None
             references = [client.upload_image(base_url, path) for path in reference_paths]
+            background = client.upload_image(base_url, background_path) if background_path else None
         except ComfyUIError as exc:
             raise CapabilityFailedError(str(exc), code=COMFYUI_UNAVAILABLE) from exc
-        plan = plan_video(params, start_frame=start, references=references, seed=self._pick_seed(params.seed), loras=loras)
+        plan = plan_video(params, start_frame=start, references=references, seed=self._pick_seed(params.seed), loras=loras,
+                          background=background)
         session.raise_if_cancelled()
         # ComfyUI shares the GPUs and RAM with OSM. OSM lets go of its model; when RAM is still short,
         # ComfyUI drops the models it holds from earlier jobs before the check.
