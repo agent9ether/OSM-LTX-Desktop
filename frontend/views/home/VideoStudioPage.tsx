@@ -19,8 +19,10 @@ import {
   type VideoModelEntry,
   type VideoStudioCatalog,
   addReferences,
+  canHaveVoice,
   keepBackground,
   referenceInputs,
+  voiceInputs,
   clampSeconds,
   expectedWait,
   videoFormError,
@@ -41,11 +43,21 @@ type Job = {
 
 const POLL_MS = 3000
 const IMAGE_FILTERS = [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+const AUDIO_FILTERS = [{ name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg'] }]
 
 async function assetIdFor(path: string): Promise<string> {
   const imported = await ApiClient.ingestAsset({ path })
   if (!imported.ok) throw new Error(`Could not use ${path.split(/[\\/]/).pop()}: ${imported.error.message}`)
   return imported.data.id
+}
+
+async function pickAudio(): Promise<string | null> {
+  const paths = await window.electronAPI.showOpenFileDialog({
+    title: 'Choose a voice clip (about 5 seconds of this person speaking)',
+    filters: AUDIO_FILTERS,
+    properties: ['openFile'],
+  })
+  return paths?.[0] ?? null
 }
 
 async function pickImages(multiple: boolean): Promise<string[]> {
@@ -69,6 +81,8 @@ export function VideoStudioScreen() {
   const [references, setReferences] = useState<string[]>([])
   // OSM: which reference is the place, for a family with a background slot.
   const [backgroundPick, setBackgroundPick] = useState<string | null>(null)
+  // OSM: a voice clip per reference image (LTX multi-subject reference keeps subject 1 and 2's voices).
+  const [voicePicks, setVoicePicks] = useState<Record<string, string>>({})
   const [orientation, setOrientation] = useState<Orientation>('portrait')
   const [seconds, setSeconds] = useState(5)
   const [fast, setFast] = useState(true)
@@ -118,6 +132,7 @@ export function VideoStudioScreen() {
     if (next.startFrame === 'none') setStartFrame(null)
     if (next.references === 'none') setReferences([])
     if (!next.backgroundSlot) setBackgroundPick(null)
+    if (!next.voiceSlots) setVoicePicks({})
   }
 
   const background = keepBackground(backgroundPick, references, defaults)
@@ -136,6 +151,8 @@ export function VideoStudioScreen() {
       const chosen = referenceInputs(references, background, defaults)
       const referenceIds = await Promise.all(chosen.subjects.map(assetIdFor))
       const backgroundId = chosen.background ? await assetIdFor(chosen.background) : null
+      const voiceIds = await Promise.all(voiceInputs(references, background, voicePicks, defaults)
+        .map(async (voice) => ({ subject: voice.subject, assetId: await assetIdFor(voice.path) })))
       const result = await ApiClient.createComfyVideo({
         contract_version: 1,
         params: {
@@ -158,6 +175,7 @@ export function VideoStudioScreen() {
           startFrame: startId ? { assetId: startId } : null,
           references: referenceIds.map((assetId) => ({ assetId })),
           background: backgroundId ? { assetId: backgroundId } : null,
+          voices: voiceIds,
         },
       })
       const job: Job = result.ok
@@ -257,12 +275,24 @@ export function VideoStudioScreen() {
                 <div key={path} className={styles.ref}>
                   <img src={pathToFileUrl(path)} alt="Reference" />
                   <button type="button" className={styles.iconButton} aria-label="Remove reference"
-                    onClick={() => setReferences((current) => current.filter((p) => p !== path))}><X size={12} /></button>
+                    onClick={() => {
+                      setReferences((current) => current.filter((p) => p !== path))
+                      setVoicePicks(({ [path]: _dropped, ...rest }) => rest)
+                    }}><X size={12} /></button>
                   {defaults.backgroundSlot ? (
                     <button type="button" className={`${videoStyles.backgroundToggle} ${background === path ? videoStyles.backgroundOn : ''}`}
                       aria-pressed={background === path}
                       title={background === path ? 'This image is the place (background slot)' : 'Use this image as the place (background slot)'}
                       onClick={() => setBackgroundPick(background === path ? null : path)}>Background</button>
+                  ) : null}
+                  {canHaveVoice(path, references, background, defaults) ? (
+                    <button type="button" className={`${videoStyles.voiceToggle} ${voicePicks[path] ? videoStyles.backgroundOn : ''}`}
+                      aria-pressed={Boolean(voicePicks[path])}
+                      title={voicePicks[path] ? `Voice: ${voicePicks[path].split(/[\\/]/).pop()} (click to remove)` : 'Give this person a voice (about 5 s of audio)'}
+                      onClick={() => {
+                        if (voicePicks[path]) setVoicePicks(({ [path]: _dropped, ...rest }) => rest)
+                        else void pickAudio().then((audio) => audio && setVoicePicks((current) => ({ ...current, [path]: audio })))
+                      }}>Voice</button>
                   ) : null}
                 </div>
               ))}

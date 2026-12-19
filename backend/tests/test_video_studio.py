@@ -15,6 +15,7 @@ from services.comfyui.comfyui_client_impl import run_from_history
 from services.comfyui.graph import Graph
 from services.features.video.comfy_video import (
     COMFYUI_LOW_MEMORY,
+    LTX_AUDIO_VAE,
     ComfyVideoExecutor,
     catalog_models,
     family_of,
@@ -606,3 +607,134 @@ def test_only_ltx_multi_subject_reference_reports_a_background_slot(client) -> N
     """Bug: the catalog says H3 or Wan have a background slot, so the page offers the toggle there."""
     families = client.get("/api/video-studio/catalog").json()["families"]
     assert {f["family"] for f in families if f["backgroundSlot"]} == {"ltx25-msr"}
+
+
+# --- OSM: sound levelling and voices ------------------------------------------------------------
+
+
+def test_clips_without_sound_are_not_levelled_and_clips_with_sound_are(client, test_state, tmp_path: Path, monkeypatch) -> None:
+    """Bug: levelling runs on Wan clips, which have no sound (or skips the families that have it)."""
+    import services.features.video.comfy_video as comfy_video
+
+    levelled: list[str] = []
+    monkeypatch.setattr(comfy_video, "level_clip_audio", lambda path: levelled.append(path) or True)
+    wan = _Run(client, tmp_path, test_state, ram=[60.0])
+    wan.execute(_EndSession(wan.events))
+    assert levelled == []
+    msr = _Run(client, tmp_path, test_state, ram=[60.0])
+    msr.fake.folders = {"loras": (MSR_LORA,)}
+    msr.spec = _msr_body((_image_asset(client, tmp_path, "girl.png"),), None)
+    msr.execute(_EndSession(msr.events))
+    assert levelled == [str(msr.output)]
+
+
+def _audio_asset(client, tmp_path: Path, name: str = "voice.wav") -> str:
+    from tests.test_http import _wav
+
+    response = client.post("/api/assets", json={"path": str(_wav(tmp_path / name, duration_seconds=5.0))})
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def _voiced_body(references: tuple[str, ...], voices: list[tuple[int, str]], **params: object) -> dict[str, object]:
+    body = _msr_body(references, None, **params)
+    body["inputs"]["voices"] = [{"subject": n, "assetId": a} for n, a in voices]  # pyright: ignore[reportIndexIssue]
+    return body
+
+
+def _voice_plan(references: list[str], voices: dict[int, str]):
+    return plan_video(_msr(), start_frame=None, references=references, seed=3, loras=[MSR_LORA], voices=voices).graph
+
+
+def _voice_slots(graph: Graph) -> dict[str, str]:
+    """Each guide voice input -> the audio file it loads, checked to go through the LTX audio VAE encoder."""
+    guide = _nodes(graph, MSR_NODE)[0]
+    inputs = graph[guide]["inputs"]  # pyright: ignore[reportIndexIssue]
+    found: dict[str, str] = {}
+    for slot in ("audio_ref1", "audio_ref2"):
+        if slot not in inputs:
+            continue
+        encoder = _upstream(graph, guide, slot)
+        assert graph[encoder]["class_type"] == "LTXVAudioVAEEncode"
+        vae = _upstream(graph, encoder, "audio_vae")
+        assert graph[vae]["class_type"] == "VAELoader" and _input(graph, vae, "vae_name") == LTX_AUDIO_VAE
+        found[slot] = _input(graph, _upstream(graph, encoder, "audio"), "audio")  # pyright: ignore[reportArgumentType]
+    return found
+
+
+def test_subject_1s_voice_reaches_audio_ref1_through_the_audio_vae() -> None:
+    """Bug: subject 1's voice never reaches the guide's audio_ref1, or skips the audio VAE encoder."""
+    assert _voice_slots(_voice_plan(["osm/a.png"], {1: "osm/a.wav"})) == {"audio_ref1": "osm/a.wav"}
+
+
+def test_subject_2s_voice_goes_to_audio_ref2_when_subject_1_has_none() -> None:
+    """Bug: subject 2's voice lands in subject 1's slot."""
+    assert _voice_slots(_voice_plan(["osm/a.png", "osm/b.png"], {2: "osm/b.wav"})) == {"audio_ref2": "osm/b.wav"}
+
+
+def test_a_voice_for_a_subject_without_a_reference_image_is_refused(client, tmp_path: Path) -> None:
+    """Bug: a voice for subject 2 is queued with only one reference image (the model needs pic2)."""
+    face, voice = _image_asset(client, tmp_path, "face.png"), _audio_asset(client, tmp_path)
+    response = client.post(_CREATE, json=_voiced_body((face,), [(2, voice)]))
+    assert response.status_code == 422
+    assert "has no reference image" in response.text
+    with pytest.raises(CapabilityFailedError):
+        _voice_plan(["osm/a.png"], {2: "osm/b.wav"})
+
+
+def test_a_voice_for_subject_3_is_refused(client, tmp_path: Path) -> None:
+    """Bug: a voice for subject 3 is accepted, though the model has only 2 voice slots."""
+    faces = tuple(_image_asset(client, tmp_path, f"f{i}.png") for i in range(3))
+    response = client.post(_CREATE, json=_voiced_body(faces, [(3, _audio_asset(client, tmp_path))]))
+    assert response.status_code == 422
+    assert "only for subjects 1 to 2" in response.text
+
+
+def test_two_voices_for_one_subject_are_refused(client, tmp_path: Path) -> None:
+    """Bug: two voices for the same subject are accepted (one silently wins)."""
+    face = _image_asset(client, tmp_path, "face.png")
+    a, b = _audio_asset(client, tmp_path, "a.wav"), _audio_asset(client, tmp_path, "b.wav")
+    response = client.post(_CREATE, json=_voiced_body((face,), [(1, a), (1, b)]))
+    assert response.status_code == 422
+    assert "more than one voice" in response.text
+
+
+def test_a_voice_on_h3_is_refused_not_ignored(client, tmp_path: Path) -> None:
+    """Bug: a voice sent with H3 (no voice slots) is silently dropped."""
+    face, voice = _image_asset(client, tmp_path, "face.png"), _audio_asset(client, tmp_path)
+    body = _voiced_body((face,), [(1, voice)], model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3", source="unet_gguf")
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "takes no voices" in response.text
+
+
+def test_an_image_is_refused_as_a_voice(client, tmp_path: Path) -> None:
+    """Bug: an image (not audio) is accepted as a voice."""
+    face, other = _image_asset(client, tmp_path, "face.png"), _image_asset(client, tmp_path, "other.png")
+    response = client.post(_CREATE, json=_voiced_body((face,), [(1, other)]))
+    assert response.status_code == 422
+
+
+def test_the_voice_file_is_uploaded_and_wired_to_its_slot(client, test_state, tmp_path: Path) -> None:
+    """Bug: the voice is lost between the request and the run (never uploaded to ComfyUI)."""
+    run = _Run(client, tmp_path, test_state, ram=[60.0])
+    run.fake.folders = {"loras": (MSR_LORA,)}
+    run.spec = _voiced_body((_image_asset(client, tmp_path, "girl.png"),), [(1, _audio_asset(client, tmp_path))])
+    run.execute(_EndSession(run.events))
+    uploads = [f"osm/{Path(p).name}" for p in run.fake.uploaded]
+    voice = next(name for name in uploads if name.endswith(".wav"))
+    assert _voice_slots(run.fake.submitted[0]) == {"audio_ref1": voice}  # pyright: ignore[reportArgumentType]
+
+
+def test_a_clip_without_voices_has_no_voice_inputs() -> None:
+    """Bug (regression): voice inputs or audio loaders appear in a clip that has no voices."""
+    graph = _voice_plan(["osm/a.png", "osm/b.png"], {})
+    assert _voice_slots(graph) == {}
+    assert _nodes(graph, "LoadAudio") == [] and _nodes(graph, "LTXVAudioVAEEncode") == []
+
+
+def test_only_ltx_multi_subject_reference_reports_voice_slots(client) -> None:
+    """Bug: the catalog says H3 or Wan take voices, so the page offers the Voice button there."""
+    families = client.get("/api/video-studio/catalog").json()["families"]
+    assert {f["family"]: f["voiceSlots"] for f in families if f["voiceSlots"]} == {"ltx25-msr": 2}
+

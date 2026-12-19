@@ -17,6 +17,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from api_types import (
     ComfyVideoFamily,
@@ -31,6 +32,7 @@ from inference.errors import CapabilityFailedError
 from inference.interrupt import GenerationCancelledError
 from services.comfyui.comfyui_client import ComfyRun, ComfyUIClient, ComfyUIError
 from services.comfyui.graph import Graph, GraphBuilder, output
+from services.features.video.audio_level import level_clip_audio
 from services.features.video.image_to_video import AssetResolver
 from services.features.video.job_common import model_from_spec, require_existing_asset
 from services.features.video.text_to_video import VIDEO_OUTPUT_PLAN
@@ -77,6 +79,8 @@ MSR_LORA_NODE = "ComfyUILTX25MSRICLoRALoader"
 LTX_DISTILLED_SIGMAS = "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0"
 # References fill these MSR guide inputs in order.
 MSR_SLOTS = ("pic1", "pic2", "pic3", "pic4", "background")
+# OSM: the voice inputs of the guide, for pic1 and pic2 (the MSR V2 LoRA carries the audio slots).
+MSR_VOICE_SLOTS = ("audio_ref1", "audio_ref2")
 LTX_DEFAULT_NEGATIVE = "subtitles, watermark, text, worst quality, blurry, jittery, distorted, inconsistent appearance"
 WAN_DEFAULT_NEGATIVE = (
     "blurry, low quality, static, still frame, deformed, distorted, disfigured, extra fingers, "
@@ -108,6 +112,8 @@ class _FamilyInfo:
     max_references: int = 3
     # OSM: the last slot takes a place picture of its own (`background`).
     background_slot: bool = False
+    # OSM: the first this-many subjects can each be given a voice (audio_ref1, audio_ref2).
+    voice_slots: int = 0
 
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
@@ -119,7 +125,8 @@ FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
     "wan21-t2v": _FamilyInfo("Wan 2.1 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 25, 6.0, 4, "none", "none", True, False),
     # OSM: the distilled 22B model runs its fixed 8-step schedule at cfg 1, with sound.
     "ltx25-msr": _FamilyInfo("LTX 2.5 multi-subject reference (picture and sound)", 832, 480, 24, 5.0, 10.0, 8, 1.0, 8,
-                             "none", "required", True, True, max_references=len(MSR_SLOTS), background_slot=True),
+                             "none", "required", True, True, max_references=len(MSR_SLOTS), background_slot=True,
+                             voice_slots=len(MSR_VOICE_SLOTS)),
 }
 
 # Free RAM (GB) a job needs before it starts, measured on a 48 GB PC with OSM open (~30 GB free).
@@ -279,6 +286,7 @@ def family_defaults(loras: Sequence[str]) -> list[ComfyVideoFamilyDefaults]:
             hasAudio=info.has_audio,
             maxReferences=info.max_references,
             backgroundSlot=info.background_slot,
+            voiceSlots=info.voice_slots,
         )
         for family, info in FAMILIES.items()
     ]
@@ -372,12 +380,23 @@ def plan_video(
     seed: int,
     loras: Sequence[str],
     background: str | None = None,
+    voices: Mapping[int, str] | None = None,
 ) -> VideoPlan:
-    """The ComfyUI workflow for one clip. Images are names ComfyUI's LoadImage takes."""
+    """The ComfyUI workflow for one clip. Images are names ComfyUI's LoadImage takes; ``voices`` maps a
+    subject number (1 = first reference) to an uploaded audio file name."""
     family = params.family
     info = FAMILIES[family]
     if background is not None and not info.background_slot:
         raise CapabilityFailedError(f"{info.label} has no background slot.", code=COMFYUI_FAILED)
+    voices = dict(voices or {})
+    if voices and not info.voice_slots:
+        raise CapabilityFailedError(f"{info.label} takes no voices.", code=COMFYUI_FAILED)
+    for subject in voices:
+        if not 1 <= subject <= min(info.voice_slots, len(references)):
+            raise CapabilityFailedError(
+                f"{info.label} takes a voice only for subjects 1 to {info.voice_slots} that have a reference image.",
+                code=COMFYUI_FAILED,
+            )
     if info.start_frame == "required" and start_frame is None:
         raise CapabilityFailedError(f"{info.label} starts from an image: add a start frame.", code=COMFYUI_FAILED)
     if family == "h3" and not references:
@@ -393,7 +412,7 @@ def plan_video(
     b = GraphBuilder()
 
     if family == "ltx25-msr":
-        return _ltx_msr(b, params, references, seed, loras, frames, background)
+        return _ltx_msr(b, params, references, seed, loras, frames, background, voices)
 
     if family == "h3":
         width, height = _snap(params.width, 32), _snap(params.height, 32)
@@ -542,7 +561,7 @@ def plan_video(
 
 def _ltx_msr(
     b: GraphBuilder, params: ComfyVideoParams, references: Sequence[str], seed: int, loras: Sequence[str], frames: int,
-    background: str | None = None,
+    background: str | None = None, voices: Mapping[int, str] | None = None,
 ) -> VideoPlan:
     """OSM: LTX 2.5 with the Licon MSR LoRA: each reference gets its own learned slot in the video latent.
     One pass of the MSR sample workflow's first stage, with picture and sound."""
@@ -573,6 +592,9 @@ def _ltx_msr(
     pictures = {slot: b.add("LoadImage", image=name) for slot, name in zip(subject_slots, references)}
     if background is not None:
         pictures[MSR_SLOTS[-1]] = b.add("LoadImage", image=background)
+    for subject, name in sorted((voices or {}).items()):
+        sound = b.add("LoadAudio", audio=name)
+        pictures[MSR_VOICE_SLOTS[subject - 1]] = b.add("LTXVAudioVAEEncode", audio=sound, audio_vae=audio_vae)
     guide = b.add(MSR_GUIDE_NODE, positive=cond, negative=output(cond, 1), vae=video_vae, latent=empty,
                   msr_parameters=output(msr, 1), strength=1.0, reference_frames="33", use_tiled_encode=False,
                   tile_size=256, tile_overlap=64, **pictures)
@@ -639,8 +661,11 @@ class ComfyVideoExecutor:
             raise
 
     def _image_path(self, asset_id: str, what: str) -> str:
+        return self._asset_path(asset_id, "image", what)
+
+    def _asset_path(self, asset_id: str, kind: Literal["image", "audio"], what: str) -> str:
         return require_existing_asset(
-            self._assets, asset_id, media_kind="image", unavailable=f"the {what} is no longer available"
+            self._assets, asset_id, media_kind=kind, unavailable=f"the {what} is no longer available"
         ).path
 
     def _execute(
@@ -657,6 +682,7 @@ class ComfyVideoExecutor:
         start_path = self._image_path(inputs.startFrame.assetId, "start frame") if inputs.startFrame else None
         reference_paths = [self._image_path(ref.assetId, "reference image") for ref in inputs.references]
         background_path = self._image_path(inputs.background.assetId, "background image") if inputs.background else None
+        voice_paths = {voice.subject: self._asset_path(voice.assetId, "audio", "voice") for voice in inputs.voices}
         client = self._client()
         if client is None:
             raise CapabilityFailedError("ComfyUI videos are not available in this build.", code=COMFYUI_UNAVAILABLE)
@@ -667,10 +693,11 @@ class ComfyVideoExecutor:
             start = client.upload_image(base_url, start_path) if start_path else None
             references = [client.upload_image(base_url, path) for path in reference_paths]
             background = client.upload_image(base_url, background_path) if background_path else None
+            voices = {subject: client.upload_image(base_url, path) for subject, path in voice_paths.items()}
         except ComfyUIError as exc:
             raise CapabilityFailedError(str(exc), code=COMFYUI_UNAVAILABLE) from exc
         plan = plan_video(params, start_frame=start, references=references, seed=self._pick_seed(params.seed), loras=loras,
-                          background=background)
+                          background=background, voices=voices)
         session.raise_if_cancelled()
         # ComfyUI shares the GPUs and RAM with OSM. OSM lets go of its model; when RAM is still short,
         # ComfyUI drops the models it holds from earlier jobs before the check.
@@ -698,6 +725,9 @@ class ComfyVideoExecutor:
         # From here the job holds the shared generation slot; it must end it, or the queue stalls.
         try:
             self._run(client, base_url, plan.graph, outputs[0].dest_path, generation.id, session)
+            if FAMILIES[params.family].has_audio:
+                session.set_progress("leveling_audio", 98)
+                level_clip_audio(outputs[0].dest_path)
         except Exception as exc:
             self._release(session)
             session.fail(exc.detail if isinstance(exc, CapabilityFailedError) else str(exc))

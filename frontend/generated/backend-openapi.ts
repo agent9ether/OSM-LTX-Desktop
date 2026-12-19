@@ -3430,6 +3430,11 @@ export interface components {
             steps: number;
             /** Usesnegativeprompt */
             usesNegativePrompt: boolean;
+            /**
+             * Voiceslots
+             * @default 0
+             */
+            voiceSlots: number;
             /** Width */
             width: number;
         };
@@ -3439,6 +3444,8 @@ export interface components {
             /** References */
             references?: components["schemas"]["InputAssetRef"][];
             startFrame?: components["schemas"]["InputAssetRef"] | null;
+            /** Voices */
+            voices?: components["schemas"]["ComfyVideoVoice"][];
         };
         /** ComfyVideoModelEntry */
         ComfyVideoModelEntry: {
@@ -3513,6 +3520,16 @@ export interface components {
              * @default 832
              */
             width: number;
+        };
+        /**
+         * ComfyVideoVoice
+         * @description OSM: the voice to keep for one subject (LTX multi-subject reference).
+         */
+        ComfyVideoVoice: {
+            /** Assetid */
+            assetId: string;
+            /** Subject */
+            subject: number;
         };
         /**
          * CreateAudioToVideoParams

@@ -377,3 +377,33 @@ def test_the_assistant_refuses_a_background_that_is_not_an_image(client, test_st
     assert "must be an image" in saved_history(test_state, body["request_id"])
     assert nothing_queued(test_state)
 
+
+# --- OSM: voices for LTX multi-subject reference ---
+
+
+def voice_call(params, references, voices, job_number=1):
+    return call("generate_comfyui_video", {
+        "params": {"prompt": "A lighthouse keeper walks along the cliff at dusk", **params}, "job_number": job_number,
+        "reference_asset_ids": references, "voices": voices,
+    })
+
+
+def test_the_assistant_passes_a_voice_on_to_the_job(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the tool drops the voice, so the clip is made without it."""
+    provider, _ = setup_agent
+    _with_msr(comfy)
+    face = image(client, tmp_path, "face.png")
+    voice = ingest(client, _wav(tmp_path / "voice.wav"))["id"]
+    _, response = run(client, provider, voice_call({"model": LTX_MSR}, [face], [{"subject": 1, "audio_asset_id": voice}]))
+    assert last_generation(response, client)["spec"]["inputs"]["voices"] == [{"subject": 1, "assetId": voice}]
+
+
+def test_the_assistant_refuses_a_voice_for_a_model_without_voice_slots(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: a voice for H3 is accepted (and dropped) instead of sent back."""
+    provider, _ = setup_agent
+    face = image(client, tmp_path, "face.png")
+    voice = ingest(client, _wav(tmp_path / "voice.wav"))["id"]
+    body, _ = run(client, provider, voice_call({"model": H3}, [face], [{"subject": 1, "audio_asset_id": voice}]))
+    assert "takes no voices" in saved_history(test_state, body["request_id"])
+    assert nothing_queued(test_state)
+
