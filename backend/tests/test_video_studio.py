@@ -699,13 +699,10 @@ def test_two_voices_for_one_subject_are_refused(client, tmp_path: Path) -> None:
     assert "more than one voice" in response.text
 
 
-def test_a_voice_on_h3_is_refused_not_ignored(client, tmp_path: Path) -> None:
-    """Bug: a voice sent with H3 (no voice slots) is silently dropped."""
-    face, voice = _image_asset(client, tmp_path, "face.png"), _audio_asset(client, tmp_path)
-    body = _voiced_body((face,), [(1, voice)], model="MiniMax-H3-Ref2VA-Pruned-Q5_K_M.gguf", family="h3", source="unet_gguf")
-    response = client.post(_CREATE, json=body)
-    assert response.status_code == 422
-    assert "takes no voices" in response.text
+def test_a_voice_on_wan_is_refused_not_ignored() -> None:
+    """Bug: a voice sent with Wan (no voice slots) is silently dropped."""
+    with pytest.raises(CapabilityFailedError, match="takes no voices"):
+        plan_video(_params(), start_frame="osm/f.png", references=[], seed=3, loras=WAN22_LORAS, voices={1: "osm/a.wav"})
 
 
 def test_an_image_is_refused_as_a_voice(client, tmp_path: Path) -> None:
@@ -733,10 +730,10 @@ def test_a_clip_without_voices_has_no_voice_inputs() -> None:
     assert _nodes(graph, "LoadAudio") == [] and _nodes(graph, "LTXVAudioVAEEncode") == []
 
 
-def test_only_ltx_multi_subject_reference_reports_voice_slots(client) -> None:
-    """Bug: the catalog says H3 or Wan take voices, so the page offers the Voice button there."""
+def test_the_catalog_reports_3_voice_slots_for_h3_and_none_for_wan(client) -> None:
+    """Bug: the catalog misses H3's 3 voice slots, or the change gives Wan voices or LTX more than 2."""
     families = client.get("/api/video-studio/catalog").json()["families"]
-    assert {f["family"]: f["voiceSlots"] for f in families if f["voiceSlots"]} == {"ltx25-msr": 2}
+    assert {f["family"]: f["voiceSlots"] for f in families if f["voiceSlots"]} == {"ltx25-msr": 2, "h3": 3}
 
 
 # --- OSM: H3 up to 15 s ---------------------------------------------------------------------------
@@ -816,3 +813,104 @@ def test_the_catalog_ram_figure_matches_what_a_default_length_job_checks(client,
     models = {m["name"]: m for m in client.get("/api/video-studio/catalog").json()["models"]}
     assert models[H3_GGUF]["minFreeRamGb"] == min_free_ram_gb("h3", "unet_gguf", H3_GGUF, 5.2)
 
+
+# --- H3 voices ---------------------------------------------------------------------------------
+
+_H3_NODE = "MiniMaxH3ReferenceToVideo"
+_H3_LORA = "minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors"
+
+
+def _h3_voice_plan(references: list[str], voices: dict[int, str], prompt: str = "Victor scolds Mei", start: str | None = None):
+    params = _params(prompt=prompt, model=H3_GGUF, family="h3", width=544, height=960)
+    return plan_video(params, start_frame=start, references=references, seed=3, loras=[_H3_LORA], voices=voices).graph
+
+
+def _h3_voices(graph: Graph) -> dict[str, str]:
+    """Each H3 ref_audios input -> the audio file it loads."""
+    node = _nodes(graph, _H3_NODE)[0]
+    inputs = graph[node]["inputs"]  # pyright: ignore[reportIndexIssue]
+    found: dict[str, str] = {}
+    for slot in sorted(k for k in inputs if k.startswith("ref_audios.")):
+        loader = _upstream(graph, node, slot)
+        assert graph[loader]["class_type"] == "LoadAudio"
+        found[slot] = _input(graph, loader, "audio")  # pyright: ignore[reportArgumentType]
+    return found
+
+
+def _h3_text(graph: Graph) -> str:
+    text = _input(graph, _nodes(graph, _H3_NODE)[0], "prompt")
+    assert isinstance(text, str)
+    return text
+
+
+def _section(text: str, name: str) -> str:
+    return text.split(f"{name}:\n", 1)[1].split("\n\n", 1)[0]
+
+
+def test_an_h3_subjects_voice_reaches_the_h3_voice_input() -> None:
+    """Bug: a voice given to an H3 subject never reaches the H3 node's ref_audios."""
+    assert _h3_voices(_h3_voice_plan(["osm/v.png"], {1: "osm/v.wav"})) == {"ref_audios.ref_audio_0": "osm/v.wav"}
+
+
+def test_h3_voices_are_numbered_in_order_when_a_subject_is_skipped() -> None:
+    """Bug: with voices for subjects 1 and 3, <Audio 2> is not tied to Subject 3 (or <Audio 3> appears)."""
+    graph = _h3_voice_plan(["osm/a.png", "osm/b.png", "osm/c.png"], {3: "osm/c.wav", 1: "osm/a.wav"})
+    assert _h3_voices(graph) == {"ref_audios.ref_audio_0": "osm/a.wav", "ref_audios.ref_audio_1": "osm/c.wav"}
+    text = _h3_text(graph)
+    assert "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)." in text
+    assert "<Audio 2> is the voice-timbre reference for <Subject 3> (S3)." in text
+    assert "<Audio 3>" not in text and "<Subject 2> (S2)" not in text
+
+
+def test_an_osm_built_h3_prompt_declares_voices_as_references_not_copies() -> None:
+    """Bug: the built prompt doesn't declare the voices, or marks them copied (H3 repeats the sample's words)."""
+    text = _h3_text(_h3_voice_plan(["osm/a.png", "osm/b.png"], {1: "osm/a.wav", 2: "osm/b.wav"}))
+    assert "<Audio 2> is the voice-timbre reference for <Subject 2> (S2)." in _section(text, "subject_definitions")
+    retention = _section(text, "retention_analysis")
+    assert "<Audio 1>: reference" in retention and "<Audio 2>: reference" in retention
+    assert "copy -" not in text
+
+
+_OWN = ("subject_definitions:\n<Subject 1> is Victor from <Picture 1>.\n\nsummary:\n[reference generation] He speaks.\n\n"
+        "retention_analysis:\n<Subject 1>: fully_preserved\n\ndetailed_description:\n[Shot 1] He speaks.")
+
+
+def test_a_hand_written_h3_prompt_gets_the_voice_lines_once() -> None:
+    """Bug: a hand-written H3 prompt gets no voice lines, or one that declares them gets them twice."""
+    text = _h3_text(_h3_voice_plan(["osm/v.png"], {1: "osm/v.wav"}, prompt=_OWN))
+    assert "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)." in _section(text, "subject_definitions")
+    assert "<Audio 1>: reference" in _section(text, "retention_analysis")
+    assert text.count("<Audio 1> is the voice-timbre") == 1
+    declared = _OWN.replace("from <Picture 1>.", "from <Picture 1>.\n<Audio 1> is Victor's voice (S1).")
+    assert _h3_text(_h3_voice_plan(["osm/v.png"], {1: "osm/v.wav"}, prompt=declared)) == declared
+
+
+def test_a_voice_for_the_h3_start_frame_is_refused(client, tmp_path: Path) -> None:
+    """Bug: a voice for subject 2 is accepted when the second picture is the start frame, not a reference."""
+    with pytest.raises(CapabilityFailedError):
+        _h3_voice_plan(["osm/v.png"], {2: "osm/f.wav"}, start="osm/frame.png")
+    body = _h3_body(client, tmp_path, 5.0)
+    body["inputs"]["startFrame"] = {"assetId": _image_asset(client, tmp_path, "start.png")}  # pyright: ignore[reportIndexIssue]
+    body["inputs"]["voices"] = [{"subject": 2, "assetId": _audio_asset(client, tmp_path)}]  # pyright: ignore[reportIndexIssue]
+    response = client.post(_CREATE, json=body)
+    assert response.status_code == 422
+    assert "has no reference image" in response.text
+
+
+def test_an_h3_clip_without_voices_is_unchanged() -> None:
+    """Bug (regression): an H3 clip without voices gets voice inputs, or its prompt is rewritten."""
+    graph = _h3_voice_plan(["osm/a.png", "osm/b.png"], {}, prompt=_OWN)
+    assert _h3_voices(graph) == {} and _nodes(graph, "LoadAudio") == []
+    assert _h3_text(graph) == _OWN
+
+
+def test_an_h3_voice_file_is_uploaded_and_wired(client, test_state, tmp_path: Path) -> None:
+    """Bug: the H3 voice is never uploaded to ComfyUI, so the job runs without it."""
+    run = _Run(client, tmp_path, test_state, ram=[60.0])
+    run.fake.folders = {"unet_gguf": (H3_GGUF,), "loras": (_H3_LORA,)}
+    body = _h3_body(client, tmp_path, 5.0)
+    body["inputs"]["voices"] = [{"subject": 1, "assetId": _audio_asset(client, tmp_path)}]  # pyright: ignore[reportIndexIssue]
+    run.spec = body
+    run.execute(_EndSession(run.events))
+    voice = next(f"osm/{Path(p).name}" for p in run.fake.uploaded if p.endswith(".wav"))
+    assert _h3_voices(run.fake.submitted[0]) == {"ref_audios.ref_audio_0": voice}  # pyright: ignore[reportArgumentType]

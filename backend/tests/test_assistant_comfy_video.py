@@ -407,11 +407,19 @@ def test_the_assistant_passes_a_voice_on_to_the_job(client, test_state, tmp_path
 
 
 def test_the_assistant_refuses_a_voice_for_a_model_without_voice_slots(client, test_state, tmp_path, setup_agent, comfy):
-    """Bug: a voice for H3 is accepted (and dropped) instead of sent back."""
+    """Bug: a voice for Wan text-to-video is accepted (and dropped) instead of sent back."""
     provider, _ = setup_agent
-    face = image(client, tmp_path, "face.png")
     voice = ingest(client, _wav(tmp_path / "voice.wav"))["id"]
-    body, _ = run(client, provider, voice_call({"model": H3}, [face], [{"subject": 1, "audio_asset_id": voice}]))
+    body, _ = run(client, provider, voice_call({"model": WAN21_T2V}, [], [{"subject": 1, "audio_asset_id": voice}]))
     assert "takes no voices" in saved_history(test_state, body["request_id"])
     assert nothing_queued(test_state)
+
+
+def test_the_assistant_passes_h3_voices_on_to_the_job(client, test_state, tmp_path, setup_agent, comfy):
+    """Bug: the tool refuses H3 voices ("takes no voices") or drops them before the job."""
+    provider, _ = setup_agent
+    faces = [image(client, tmp_path, f"face{i}.png") for i in range(3)]
+    voice = ingest(client, _wav(tmp_path / "voice.wav"))["id"]
+    _, response = run(client, provider, voice_call({"model": H3_GGUF}, faces, [{"subject": 3, "audio_asset_id": voice}]))
+    assert last_generation(response, client)["spec"]["inputs"]["voices"] == [{"subject": 3, "assetId": voice}]
 
