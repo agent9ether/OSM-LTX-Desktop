@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  addReferences, canHaveVoice, keepBackground, referenceInputs, voiceInputs, type VideoFamilyDefaults,
+  addReferences, canHaveVoice, clampSeconds, keepBackground, referenceInputs, voiceInputs, type VideoFamilyDefaults,
 } from './video-studio-model.ts'
 
 function family(name: VideoFamilyDefaults['family'], maxReferences: number): VideoFamilyDefaults {
@@ -82,5 +82,15 @@ describe('voices', () => {
     assert.deepEqual(refs.map((path) => canHaveVoice(path, refs, '/room.png', msr)), [true, false, true, false])
     assert.equal(canHaveVoice('/a.png', ['/a.png'], null, h3), false)
     assert.deepEqual(voiceInputs(['/a.png'], null, { '/a.png': '/a.wav' }, h3), [])
+  })
+})
+
+describe('H3 length', () => {
+  // Bug: the Videos page caps H3's length box at 7.3 s, or lets it run past 15 s.
+  it('takes H3 lengths up to 15 s and no further', () => {
+    const h3 = { ...family('h3', 3), maxSeconds: 15, durationSeconds: 5.2 }
+    assert.equal(clampSeconds(12, h3), 12)
+    assert.equal(clampSeconds(15, h3), 15)
+    assert.equal(clampSeconds(20, h3), 15)
   })
 })

@@ -117,7 +117,8 @@ class _FamilyInfo:
 
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
-    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 7.3, 6, 1.0, 6, "optional", "required", False, True),
+    # OSM: up to 15 s (a 15 s dialogue take ran with OSM open, lowest free RAM 5.6 GB).
+    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 15.0, 6, 1.0, 6, "optional", "required", False, True),
     "wan22-i2v": _FamilyInfo("Wan 2.2 image-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 3.5, 4, "required", "none", True, False),
     "wan22-t2v": _FamilyInfo("Wan 2.2 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 4.0, 4, "none", "none", True, False),
     "wan22-ti2v": _FamilyInfo("Wan 2.2 TI2V 5B", 1280, 704, 24, 5.0, 5.0, 20, 5.0, 4, "optional", "none", True, False),
@@ -153,13 +154,24 @@ _RAM_GGUF: Mapping[ComfyVideoFamily, tuple[float, int, float]] = {
 _GGUF_BITS = re.compile(r"(?:^|[^a-z0-9])(?:i?q|f)(\d{1,2})(?:_|$|[^a-z0-9])", re.IGNORECASE)
 
 
-def min_free_ram_gb(family: ComfyVideoFamily, source: ComfyVideoModelSource, name: str = "") -> float:
+# OSM: extra RAM per second past the family's default length. Measured for H3 Q5 with OSM open:
+# 5.2 s used about 18 GB, 15 s about 21.3 GB (0.34 GB/s); 0.6 keeps the 4 GB floor out of reach.
+_RAM_PER_EXTRA_SECOND: Mapping[ComfyVideoFamily, float] = {"h3": 0.6}
+
+
+def min_free_ram_gb(
+    family: ComfyVideoFamily, source: ComfyVideoModelSource, name: str = "", seconds: float | None = None
+) -> float:
+    """Free RAM a job needs to start; ``seconds`` omitted means the family's default length."""
     if source != "unet_gguf":
-        return _RAM_SAFETENSORS[family]
-    base, base_bits, per_bit = _RAM_GGUF[family]
-    found = _GGUF_BITS.search(_label(name))
-    bits = int(found.group(1)) if found else base_bits
-    return base + max(0, bits - base_bits) * per_bit
+        need = _RAM_SAFETENSORS[family]
+    else:
+        base, base_bits, per_bit = _RAM_GGUF[family]
+        found = _GGUF_BITS.search(_label(name))
+        bits = int(found.group(1)) if found else base_bits
+        need = base + max(0, bits - base_bits) * per_bit
+    extra = max(0.0, (seconds or FAMILIES[family].seconds) - FAMILIES[family].seconds)
+    return need + extra * _RAM_PER_EXTRA_SECOND.get(family, 0.0)
 
 
 def family_of(name: str) -> ComfyVideoFamily | None:
@@ -702,7 +714,7 @@ class ComfyVideoExecutor:
         # ComfyUI shares the GPUs and RAM with OSM. OSM lets go of its model; when RAM is still short,
         # ComfyUI drops the models it holds from earlier jobs before the check.
         self._free_gpu()
-        need = min_free_ram_gb(params.family, params.source, params.model)
+        need = min_free_ram_gb(params.family, params.source, params.model, params.durationSeconds)
         free = self._free_ram_gb()
         if free is not None and free < need:
             session.set_progress("freeing_comfyui", 2)
