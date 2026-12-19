@@ -61,7 +61,8 @@ describe('background slot', () => {
 
 describe('voices', () => {
   const msr = { ...family('ltx25-msr', 5), backgroundSlot: true, voiceSlots: 2 }
-  const h3 = { ...family('h3', 3), backgroundSlot: false, voiceSlots: 0 }
+  const h3 = { ...family('h3', 3), backgroundSlot: false, voiceSlots: 3 }
+  const wan = { ...family('wan22-i2v', 0), backgroundSlot: false, voiceSlots: 0 }
 
   // Bug: with the background taken out of the subjects, a voice is sent with the wrong subject number.
   it('numbers each voice by its place among the subjects, not among all the images', () => {
@@ -80,8 +81,15 @@ describe('voices', () => {
   it('offers a voice only on the first two subjects of a model with voice slots', () => {
     const refs = ['/a.png', '/room.png', '/b.png', '/c.png']
     assert.deepEqual(refs.map((path) => canHaveVoice(path, refs, '/room.png', msr)), [true, false, true, false])
-    assert.equal(canHaveVoice('/a.png', ['/a.png'], null, h3), false)
-    assert.deepEqual(voiceInputs(['/a.png'], null, { '/a.png': '/a.wav' }, h3), [])
+    assert.equal(canHaveVoice('/a.png', ['/a.png'], null, wan), false)
+    assert.deepEqual(voiceInputs(['/a.png'], null, { '/a.png': '/a.wav' }, wan), [])
+  })
+
+  // Bug: the Voice button is missing on H3's three reference images, or shows on a fourth.
+  it('offers a voice on all three H3 reference images and no more', () => {
+    const refs = ['/a.png', '/b.png', '/c.png', '/d.png']
+    assert.deepEqual(refs.map((path) => canHaveVoice(path, refs, null, h3)), [true, true, true, false])
+    assert.deepEqual(voiceInputs(refs, null, { '/c.png': '/c.wav' }, h3), [{ subject: 3, path: '/c.wav' }])
   })
 })
 

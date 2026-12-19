@@ -134,8 +134,9 @@ def generate_comfyui_video(
     MiniMax H3 keeps the look of 1 to 3 reference images (image asset IDs) and makes sound with the
     picture; describe what is heard in sound. Wan image-to-video needs start_frame_asset_id; Wan
     text-to-video takes text only. LTX multi-subject reference takes up to 5 references; with
-    background_asset_id (the place) it takes up to 4 subjects plus that background, and voices keeps
-    the voice of subject 1 or 2 from a short audio asset. Settings left out use the model's defaults.
+    background_asset_id (the place) it takes up to 4 subjects plus that background. voices keeps a
+    subject's voice from a short audio asset: subjects 1 to 3 on H3, 1 or 2 on LTX multi-subject
+    reference. Settings left out use the model's defaults.
     """
     deps, refs = ctx.deps, reference_asset_ids or []
     listing, models = _catalog(deps)

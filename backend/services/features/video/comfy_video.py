@@ -118,7 +118,8 @@ class _FamilyInfo:
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
     # OSM: up to 15 s (a 15 s dialogue take ran with OSM open, lowest free RAM 5.6 GB).
-    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 15.0, 6, 1.0, 6, "optional", "required", False, True),
+    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 15.0, 6, 1.0, 6, "optional", "required", False, True,
+                      voice_slots=3),
     "wan22-i2v": _FamilyInfo("Wan 2.2 image-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 3.5, 4, "required", "none", True, False),
     "wan22-t2v": _FamilyInfo("Wan 2.2 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 4.0, 4, "none", "none", True, False),
     "wan22-ti2v": _FamilyInfo("Wan 2.2 TI2V 5B", 1280, 704, 24, 5.0, 5.0, 20, 5.0, 4, "optional", "none", True, False),
@@ -337,6 +338,37 @@ def h3_prompt(params: ComfyVideoParams, pictures: int, seconds: float) -> str:
     )
 
 
+def h3_with_voices(prompt: str, subjects: Sequence[int]) -> str:
+    """OSM: tell H3 whose voice each reference audio is. ``subjects[i]`` is the subject number of <Audio i+1>.
+
+    Each voice is declared in subject_definitions and marked "reference" in retention_analysis (follow the
+    timbre, do not copy the recording or its words). A prompt that already names an <Audio N> is left alone."""
+    if not subjects or "<Audio " in prompt:
+        return prompt
+    declare = "\n".join(
+        f"<Audio {i}> is the voice-timbre reference for <Subject {n}> (S{n})." for i, n in enumerate(subjects, 1)
+    )
+    retain = "\n".join(
+        f"<Audio {i}>: reference - <Subject {n}> follows <Audio {i}>'s voice timbre and delivery without copying the original signal."
+        for i, n in enumerate(subjects, 1)
+    )
+    sections = re.split(r"(?m)^(?=[a-z_]+:\s*$)", prompt)
+    out: list[str] = []
+    retained = False
+    for part in sections:
+        head = part.split("\n", 1)[0].strip()
+        if head == "subject_definitions:":
+            part = part.rstrip("\n") + "\n" + declare + "\n\n"
+        elif head == "retention_analysis:":
+            part = part.rstrip("\n") + "\n" + retain + "\n\n"
+            retained = True
+        elif head == "detailed_description:" and not retained:
+            out.append("retention_analysis:\n" + retain + "\n\n")
+            retained = True
+        out.append(part)
+    return "".join(out)
+
+
 @dataclass(frozen=True)
 class VideoPlan:
     graph: Graph
@@ -435,9 +467,12 @@ def plan_video(
         vae = b.add("VAELoader", vae_name=H3_VIDEO_VAE)
         audio_vae = b.add("VAELoader", vae_name=H3_AUDIO_VAE)
         refs = {f"ref_images.ref_image_{i}": b.add("LoadImage", image=name) for i, name in enumerate(pictures)}
+        voice_subjects = sorted(voices)
+        for i, subject in enumerate(voice_subjects):
+            refs[f"ref_audios.ref_audio_{i}"] = b.add("LoadAudio", audio=voices[subject])
         cond = b.add(
             "MiniMaxH3ReferenceToVideo",
-            prompt=h3_prompt(params, len(pictures), frames / info.fps),
+            prompt=h3_with_voices(h3_prompt(params, len(pictures), frames / info.fps), voice_subjects),
             width=width,
             height=height,
             length=frames,
