@@ -110,7 +110,7 @@ ComfyUI video models
 - MiniMax H3 keeps the look of 1 to 3 reference images and makes sound with the
   picture: describe what is heard in sound. Wan image-to-video needs a start frame;
   Wan text-to-video takes text only. LTX 2.5 multi-subject reference keeps 1 to 5
-  references (people, clothes, objects; the 5th is the background) with sound: in the
+  references (people, clothes, objects; the place goes in background_asset_id) with sound: in the
   prompt, call them "Image 1", "Image 2" in the order passed and say who does what.
   References and start frames are image asset IDs,
   such as a finished generate_image output.

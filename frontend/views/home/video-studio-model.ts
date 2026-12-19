@@ -28,6 +28,20 @@ export function addReferences(current: string[], added: string[], defaults: Vide
   return [...current, ...added.filter((path) => !current.includes(path))].slice(0, defaults.maxReferences)
 }
 
+/** The background choice that still holds: one of the references, on a family with a background slot. */
+export function keepBackground(background: string | null, references: string[], defaults: VideoFamilyDefaults | null): string | null {
+  if (background === null || defaults === null || !defaults.backgroundSlot) return null
+  return references.includes(background) ? background : null
+}
+
+/** What to send: the background reference goes to its own slot, the rest stay subjects in order. */
+export function referenceInputs(
+  references: string[], background: string | null, defaults: VideoFamilyDefaults | null,
+): { subjects: string[]; background: string | null } {
+  const kept = keepBackground(background, references, defaults)
+  return { subjects: references.filter((path) => path !== kept), background: kept }
+}
+
 /** A length the family can make, in seconds. */
 export function clampSeconds(seconds: number, defaults: VideoFamilyDefaults): number {
   if (!Number.isFinite(seconds)) return defaults.durationSeconds

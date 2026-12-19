@@ -3386,6 +3386,11 @@ export interface components {
         };
         /** ComfyVideoFamilyDefaults */
         ComfyVideoFamilyDefaults: {
+            /**
+             * Backgroundslot
+             * @default false
+             */
+            backgroundSlot: boolean;
             /** Cfg */
             cfg: number;
             /** Durationseconds */
@@ -3430,6 +3435,7 @@ export interface components {
         };
         /** ComfyVideoInputs */
         ComfyVideoInputs: {
+            background?: components["schemas"]["InputAssetRef"] | null;
             /** References */
             references?: components["schemas"]["InputAssetRef"][];
             startFrame?: components["schemas"]["InputAssetRef"] | null;

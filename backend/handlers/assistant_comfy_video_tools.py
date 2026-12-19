@@ -37,6 +37,8 @@ class AssistantComfyVideoModel(BaseModel):
     fast_steps: int
     start_frame: InputRule
     reference_images: InputRule
+    # One image can go to its own background slot (background_asset_id).
+    background_slot: bool
     makes_sound: bool
     uses_negative_prompt: bool
     # Free system RAM a job with this model needs to start; compare with free_ram_gb.
@@ -59,6 +61,7 @@ def _entry(model: ComfyVideoModelEntry, family: ComfyVideoFamilyDefaults) -> Ass
         width=family.width, height=family.height, fps=family.fps, duration_seconds=family.durationSeconds,
         max_seconds=family.maxSeconds, steps=family.steps, cfg=family.cfg, fast_available=family.fastAvailable,
         fast_steps=family.fastSteps, start_frame=family.startFrame, reference_images=family.references,
+        background_slot=family.backgroundSlot,
         makes_sound=family.hasAudio, uses_negative_prompt=family.usesNegativePrompt, min_free_ram_gb=model.minFreeRamGb,
     )
 
@@ -104,12 +107,15 @@ class AssistantComfyVideoParams(BaseModel):
 def generate_comfyui_video(
     ctx: RunContext[AssistantDeps], params: AssistantComfyVideoParams, job_number: JobNumber,
     start_frame_asset_id: str | None = None, reference_asset_ids: list[str] | None = None,
+    background_asset_id: str | None = None,
 ) -> AssistantGeneration:
     """Queue a clip on a ComfyUI video model and return its job ID.
 
     MiniMax H3 keeps the look of 1 to 3 reference images (image asset IDs) and makes sound with the
     picture; describe what is heard in sound. Wan image-to-video needs start_frame_asset_id; Wan
-    text-to-video takes text only. Settings left out use the model's defaults.
+    text-to-video takes text only. LTX multi-subject reference takes up to 5 references; with
+    background_asset_id (the place) it takes up to 4 subjects plus that background. Settings left out
+    use the model's defaults.
     """
     deps, refs = ctx.deps, reference_asset_ids or []
     listing, models = _catalog(deps)
@@ -139,9 +145,13 @@ def generate_comfyui_video(
         raise ModelRetry(f"{label} needs at least one reference image of who or what to show. Ask the user for one.")
     if family.references == "none" and refs:
         raise ModelRetry(f"{label} takes no reference images. Use MiniMax H3 to keep a person's look, or leave them out.")
-    if len(refs) > family.maxReferences:
-        raise ModelRetry(f"At most {family.maxReferences} reference images for {label}. Ask the user which to use.")
-    for asset_id in ([start_frame_asset_id] if start_frame_asset_id else []) + refs:
+    if background_asset_id is not None and not family.backgroundSlot:
+        raise ModelRetry(f"{label} has no background slot: leave background_asset_id out and pass the place as a reference image.")
+    most = family.maxReferences - (1 if background_asset_id is not None else 0)
+    if len(refs) > most:
+        extra = " besides the background" if background_asset_id is not None else ""
+        raise ModelRetry(f"At most {most} reference images{extra} for {label}. Ask the user which to use.")
+    for asset_id in ([start_frame_asset_id] if start_frame_asset_id else []) + refs + ([background_asset_id] if background_asset_id else []):
         check_image_asset(deps, asset_id)
     check_loras(params.loras, listing.loras, COMFY_VIDEO_MAX_LORAS)
     video_params = validated(ComfyVideoParams, {
@@ -153,5 +163,6 @@ def generate_comfyui_video(
     inputs = ComfyVideoInputs(
         startFrame=None if start_frame_asset_id is None else InputAssetRef(assetId=start_frame_asset_id),
         references=[InputAssetRef(assetId=asset_id) for asset_id in refs],
+        background=None if background_asset_id is None else InputAssetRef(assetId=background_asset_id),
     )
     return submit_job(deps, job_number, deps.generations.create_comfy_video, CreateComfyVideoRequest(params=video_params, inputs=inputs))

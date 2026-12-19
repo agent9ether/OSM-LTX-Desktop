@@ -17,3 +17,24 @@
 .single {
   grid-template-columns: 1fr;
 }
+
+// OSM: the "Background" toggle on a reference (LTX multi-subject reference's place slot). Doubled class:
+// beats the Images page's `.ref button` corner placement.
+.backgroundToggle.backgroundToggle {
+  top: auto;
+  right: auto;
+  bottom: 2px;
+  left: 2px;
+  padding: 1px 4px;
+  font-size: 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--semantic-fg-secondary);
+  cursor: pointer;
+}
+
+.backgroundToggle.backgroundOn {
+  background: var(--semantic-bg-accent, #3b82f6);
+  color: #fff;
+}
