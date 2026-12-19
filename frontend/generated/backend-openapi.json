@@ -2931,6 +2931,11 @@
             "title": "Usesnegativeprompt",
             "type": "boolean"
           },
+          "voiceSlots": {
+            "default": 0,
+            "title": "Voiceslots",
+            "type": "integer"
+          },
           "width": {
             "title": "Width",
             "type": "integer"
@@ -2987,6 +2992,14 @@
                 "type": "null"
               }
             ]
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/ComfyVideoVoice"
+            },
+            "maxItems": 5,
+            "title": "Voices",
+            "type": "array"
           }
         },
         "title": "ComfyVideoInputs",
@@ -3167,6 +3180,29 @@
           "source"
         ],
         "title": "ComfyVideoParams",
+        "type": "object"
+      },
+      "ComfyVideoVoice": {
+        "additionalProperties": false,
+        "description": "OSM: the voice to keep for one subject (LTX multi-subject reference).",
+        "properties": {
+          "assetId": {
+            "minLength": 1,
+            "title": "Assetid",
+            "type": "string"
+          },
+          "subject": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Subject",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subject",
+          "assetId"
+        ],
+        "title": "ComfyVideoVoice",
         "type": "object"
       },
       "CreateAudioToVideoParams": {

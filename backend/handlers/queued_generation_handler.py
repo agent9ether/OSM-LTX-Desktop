@@ -784,6 +784,20 @@ class QueuedGenerationHandler:
         if len(req.inputs.references) > most:
             extra = " besides the background" if background is not None else ""
             raise HTTPError(422, f"{info.label} takes at most {most} reference images{extra}.", code="INVALID_GENERATION_SPEC")
+        voiced: set[int] = set()
+        for voice in req.inputs.voices:
+            self._require_audio_asset(voice.assetId, slot="voice")
+            if not info.voice_slots:
+                raise HTTPError(422, f"{info.label} takes no voices.", code="INVALID_GENERATION_SPEC")
+            if voice.subject > info.voice_slots:
+                raise HTTPError(422, f"{info.label} takes a voice only for subjects 1 to {info.voice_slots}.",
+                                code="INVALID_GENERATION_SPEC")
+            if voice.subject > len(req.inputs.references):
+                raise HTTPError(422, f"Subject {voice.subject} has no reference image, so it cannot have a voice.",
+                                code="INVALID_GENERATION_SPEC")
+            if voice.subject in voiced:
+                raise HTTPError(422, f"Subject {voice.subject} has more than one voice.", code="INVALID_GENERATION_SPEC")
+            voiced.add(voice.subject)
         spec: dict[str, JsonValue] = {
             "params": req.params.model_dump(mode="json"),
             "inputs": req.inputs.model_dump(mode="json"),

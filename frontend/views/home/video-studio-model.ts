@@ -42,6 +42,25 @@ export function referenceInputs(
   return { subjects: references.filter((path) => path !== kept), background: kept }
 }
 
+/** Whether this reference can be given a voice: one of the first `voiceSlots` subjects (the background does not count). */
+export function canHaveVoice(
+  path: string, references: string[], background: string | null, defaults: VideoFamilyDefaults | null,
+): boolean {
+  const slots = defaults?.voiceSlots ?? 0
+  const index = referenceInputs(references, background, defaults).subjects.indexOf(path)
+  return index >= 0 && index < slots
+}
+
+/** The voices to send: each subject's number among the subjects, for the images that still have one. */
+export function voiceInputs(
+  references: string[], background: string | null, voices: Record<string, string>, defaults: VideoFamilyDefaults | null,
+): { subject: number; path: string }[] {
+  const slots = defaults?.voiceSlots ?? 0
+  return referenceInputs(references, background, defaults).subjects
+    .slice(0, slots)
+    .flatMap((image, index) => (voices[image] ? [{ subject: index + 1, path: voices[image] }] : []))
+}
+
 /** A length the family can make, in seconds. */
 export function clampSeconds(seconds: number, defaults: VideoFamilyDefaults): number {
   if (!Number.isFinite(seconds)) return defaults.durationSeconds

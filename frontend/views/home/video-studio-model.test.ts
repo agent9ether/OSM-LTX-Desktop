@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { addReferences, keepBackground, referenceInputs, type VideoFamilyDefaults } from './video-studio-model.ts'
+import {
+  addReferences, canHaveVoice, keepBackground, referenceInputs, voiceInputs, type VideoFamilyDefaults,
+} from './video-studio-model.ts'
 
 function family(name: VideoFamilyDefaults['family'], maxReferences: number): VideoFamilyDefaults {
   return {
@@ -54,5 +56,31 @@ describe('background slot', () => {
     const sent = referenceInputs(five, '/room.png', msr)
     assert.equal(sent.subjects.length, 4)
     assert.equal(sent.background, '/room.png')
+  })
+})
+
+describe('voices', () => {
+  const msr = { ...family('ltx25-msr', 5), backgroundSlot: true, voiceSlots: 2 }
+  const h3 = { ...family('h3', 3), backgroundSlot: false, voiceSlots: 0 }
+
+  // Bug: with the background taken out of the subjects, a voice is sent with the wrong subject number.
+  it('numbers each voice by its place among the subjects, not among all the images', () => {
+    const refs = ['/room.png', '/mei.png', '/victor.png']
+    assert.deepEqual(voiceInputs(refs, '/room.png', { '/victor.png': '/victor.wav', '/mei.png': '/mei.wav' }, msr),
+      [{ subject: 1, path: '/mei.wav' }, { subject: 2, path: '/victor.wav' }])
+  })
+
+  // Bug: removing a reference image leaves its voice attached, so it is still sent.
+  it('drops the voice of an image that is no longer a reference', () => {
+    assert.deepEqual(voiceInputs(['/mei.png'], null, { '/mei.png': '/mei.wav', '/gone.png': '/gone.wav' }, msr),
+      [{ subject: 1, path: '/mei.wav' }])
+  })
+
+  // Bug: the Voice button shows on subjects 3 and 4, or on a model without voice slots.
+  it('offers a voice only on the first two subjects of a model with voice slots', () => {
+    const refs = ['/a.png', '/room.png', '/b.png', '/c.png']
+    assert.deepEqual(refs.map((path) => canHaveVoice(path, refs, '/room.png', msr)), [true, false, true, false])
+    assert.equal(canHaveVoice('/a.png', ['/a.png'], null, h3), false)
+    assert.deepEqual(voiceInputs(['/a.png'], null, { '/a.png': '/a.wav' }, h3), [])
   })
 })

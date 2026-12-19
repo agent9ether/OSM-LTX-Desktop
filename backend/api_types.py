@@ -3105,6 +3105,16 @@ class ComfyVideoParams(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=COMFY_IMAGE_MAX_SEED)
 
 
+class ComfyVideoVoice(BaseModel):
+    """OSM: the voice to keep for one subject (LTX multi-subject reference)."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    # 1 is the first reference image (not counting the background).
+    subject: int = Field(ge=1, le=COMFY_VIDEO_MAX_REFERENCES)
+    assetId: str = Field(min_length=1)
+
+
 class ComfyVideoInputs(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -3117,6 +3127,8 @@ class ComfyVideoInputs(BaseModel):
     # OSM: the place, for a family with a background slot (LTX multi-subject reference).
     # The references then fill the subject slots only.
     background: InputAssetRef | None = None
+    # OSM: a voice (audio asset, about 5 s) for a subject, by its number among the references.
+    voices: list[ComfyVideoVoice] = Field(default_factory=lambda: list[ComfyVideoVoice](), max_length=COMFY_VIDEO_MAX_REFERENCES)
 
 
 class CreateComfyVideoRequest(BaseModel):
@@ -3157,6 +3169,8 @@ class ComfyVideoFamilyDefaults(BaseModel):
     maxReferences: int
     # OSM: one image can go to its own background slot (then at most maxReferences - 1 subjects).
     backgroundSlot: bool = False
+    # OSM: how many subjects (the first ones) can be given a voice.
+    voiceSlots: int = 0
 
 
 class VideoStudioCatalogResponse(BaseModel):

@@ -9,8 +9,9 @@ from pydantic_ai import ModelRetry, RunContext
 
 from api_types import (
     COMFY_VIDEO_MAX_LORAS, ComfyVideoFamilyDefaults, ComfyVideoInputs, ComfyVideoModelEntry,
-    ComfyVideoParams, CreateComfyVideoRequest, ImageLoraChoice, InputAssetRef,
+    ComfyVideoParams, ComfyVideoVoice, CreateComfyVideoRequest, ImageLoraChoice, InputAssetRef,
 )
+from _routes._errors import HTTPError
 from handlers.assistant_image_tools import check_image_asset, check_loras, validated
 from handlers.assistant_tools import AssistantDeps, AssistantGeneration, JobNumber, listed, submit_job, tools
 
@@ -39,6 +40,8 @@ class AssistantComfyVideoModel(BaseModel):
     reference_images: InputRule
     # One image can go to its own background slot (background_asset_id).
     background_slot: bool
+    # How many subjects (the first ones) can be given a voice (voices).
+    voice_slots: int
     makes_sound: bool
     uses_negative_prompt: bool
     # Free system RAM a job with this model needs to start; compare with free_ram_gb.
@@ -61,7 +64,7 @@ def _entry(model: ComfyVideoModelEntry, family: ComfyVideoFamilyDefaults) -> Ass
         width=family.width, height=family.height, fps=family.fps, duration_seconds=family.durationSeconds,
         max_seconds=family.maxSeconds, steps=family.steps, cfg=family.cfg, fast_available=family.fastAvailable,
         fast_steps=family.fastSteps, start_frame=family.startFrame, reference_images=family.references,
-        background_slot=family.backgroundSlot,
+        background_slot=family.backgroundSlot, voice_slots=family.voiceSlots,
         makes_sound=family.hasAudio, uses_negative_prompt=family.usesNegativePrompt, min_free_ram_gb=model.minFreeRamGb,
     )
 
@@ -87,6 +90,11 @@ def list_comfyui_video_models(ctx: RunContext[AssistantDeps]) -> AssistantComfyV
     return _catalog(ctx.deps)[0]
 
 
+class AssistantComfyVideoVoice(BaseModel):
+    subject: int = Field(ge=1, le=5, description="1 for the first reference image, 2 for the second (the background does not count).")
+    audio_asset_id: str = Field(min_length=1, description="An audio asset with about 5 seconds of that person speaking.")
+
+
 class AssistantComfyVideoParams(BaseModel):
     model: str = Field(description="A model from list_comfyui_video_models.")
     prompt: str = Field(min_length=1, max_length=8000)
@@ -103,19 +111,31 @@ class AssistantComfyVideoParams(BaseModel):
                                          description="Names from the list's loras, with strengths.")
 
 
+def _check_audio_asset(deps: AssistantDeps, asset_id: str) -> None:
+    try:
+        asset = deps.assets.get_asset(asset_id)
+    except HTTPError as exc:
+        if exc.status_code != 404:
+            raise
+        raise ModelRetry(f"Audio {asset_id} was deleted. Tell the user and ask for another voice clip.") from exc
+    kind = asset.metadata.mediaType
+    if kind != "audio":
+        raise ModelRetry(f"Asset {asset_id} is {'an' if kind == 'image' else 'a'} {kind}: a voice must be an audio asset.")
+
+
 @tools.tool(retries=4)
 def generate_comfyui_video(
     ctx: RunContext[AssistantDeps], params: AssistantComfyVideoParams, job_number: JobNumber,
     start_frame_asset_id: str | None = None, reference_asset_ids: list[str] | None = None,
-    background_asset_id: str | None = None,
+    background_asset_id: str | None = None, voices: list[AssistantComfyVideoVoice] | None = None,
 ) -> AssistantGeneration:
     """Queue a clip on a ComfyUI video model and return its job ID.
 
     MiniMax H3 keeps the look of 1 to 3 reference images (image asset IDs) and makes sound with the
     picture; describe what is heard in sound. Wan image-to-video needs start_frame_asset_id; Wan
     text-to-video takes text only. LTX multi-subject reference takes up to 5 references; with
-    background_asset_id (the place) it takes up to 4 subjects plus that background. Settings left out
-    use the model's defaults.
+    background_asset_id (the place) it takes up to 4 subjects plus that background, and voices keeps
+    the voice of subject 1 or 2 from a short audio asset. Settings left out use the model's defaults.
     """
     deps, refs = ctx.deps, reference_asset_ids or []
     listing, models = _catalog(deps)
@@ -151,6 +171,16 @@ def generate_comfyui_video(
     if len(refs) > most:
         extra = " besides the background" if background_asset_id is not None else ""
         raise ModelRetry(f"At most {most} reference images{extra} for {label}. Ask the user which to use.")
+    voices = voices or []
+    if voices and not family.voiceSlots:
+        raise ModelRetry(f"{label} takes no voices: leave voices out.")
+    for voice in voices:
+        if voice.subject > family.voiceSlots or voice.subject > len(refs):
+            raise ModelRetry(f"A voice can go only to subjects 1 to {min(family.voiceSlots, len(refs))} (the first reference images).")
+    if len({voice.subject for voice in voices}) != len(voices):
+        raise ModelRetry("Give each subject at most one voice.")
+    for voice in voices:
+        _check_audio_asset(deps, voice.audio_asset_id)
     for asset_id in ([start_frame_asset_id] if start_frame_asset_id else []) + refs + ([background_asset_id] if background_asset_id else []):
         check_image_asset(deps, asset_id)
     check_loras(params.loras, listing.loras, COMFY_VIDEO_MAX_LORAS)
@@ -164,5 +194,6 @@ def generate_comfyui_video(
         startFrame=None if start_frame_asset_id is None else InputAssetRef(assetId=start_frame_asset_id),
         references=[InputAssetRef(assetId=asset_id) for asset_id in refs],
         background=None if background_asset_id is None else InputAssetRef(assetId=background_asset_id),
+        voices=[ComfyVideoVoice(subject=voice.subject, assetId=voice.audio_asset_id) for voice in voices],
     )
     return submit_job(deps, job_number, deps.generations.create_comfy_video, CreateComfyVideoRequest(params=video_params, inputs=inputs))
