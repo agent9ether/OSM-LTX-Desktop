@@ -54,6 +54,13 @@ STATUS_EVERY = 4
 UNANSWERED_LIMIT_SECONDS = 600.0
 # Below this much free RAM the PC is about to freeze: the job cancels itself.
 RAM_FLOOR_GB = 4.0
+# OSM: a clip on the model ComfyUI still holds from the last clip needs only running room above the floor.
+REUSE_MARGIN_GB = 6.0
+# ...as long as free RAM has not dropped by more than this since that clip (else something else took it).
+REUSE_DROP_GB = 2.0
+# After ComfyUI frees its models, Windows returns the RAM over a few seconds: re-check this often, this many times.
+ROOM_WAIT_SECONDS = 2.0
+ROOM_WAIT_TRIES = 15
 OUTPUT_PREFIX = "OSM/video"
 
 WAN_TEXT_ENCODER = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
@@ -684,6 +691,9 @@ class ComfyVideoExecutor:
         self._release_comfyui = release_comfyui
         self._on_failure = on_failure
         self._clock = clock
+        # OSM: the (family, source, model) ComfyUI kept loaded after the last clip, and the free RAM then.
+        self._kept: tuple[str, str, str] | None = None
+        self._kept_free_gb: float | None = None
 
     def validate_params(self, spec: Mapping[str, object], *, contract_version: int) -> None:
         if contract_version != _SUPPORTED_CONTRACT_VERSION:
@@ -749,15 +759,21 @@ class ComfyVideoExecutor:
         # ComfyUI shares the GPUs and RAM with OSM. OSM lets go of its model; when RAM is still short,
         # ComfyUI drops the models it holds from earlier jobs before the check.
         self._free_gpu()
-        need = min_free_ram_gb(params.family, params.source, params.model, params.durationSeconds)
+        key = (params.family, params.source, params.model)
         free = self._free_ram_gb()
+        need = min_free_ram_gb(params.family, params.source, params.model, params.durationSeconds)
+        if self._reuses_kept_model(key, free) and free is not None and free >= RAM_FLOOR_GB + REUSE_MARGIN_GB:
+            need = RAM_FLOOR_GB + REUSE_MARGIN_GB
+            logger.info("ComfyUI still holds %s from the last clip: reusing it.", _label(params.model))
         if free is not None and free < need:
             session.set_progress("freeing_comfyui", 2)
+            self._kept = None
             try:
-                if self._release_comfyui("need_room"):
-                    free = self._free_ram_gb()
+                freed = self._release_comfyui("need_room")
             except ComfyUIError as exc:
                 raise CapabilityFailedError(str(exc), code=COMFYUI_UNAVAILABLE) from exc
+            if freed:
+                free = self._wait_for_room(need, session)
         if free is not None and free < need:
             hint = (
                 " A GGUF build of this model needs far less."
@@ -769,6 +785,7 @@ class ComfyVideoExecutor:
                 code=COMFYUI_LOW_MEMORY,
             )
         session.start_api()
+        self._kept = None
         # From here the job holds the shared generation slot; it must end it, or the queue stalls.
         try:
             self._run(client, base_url, plan.graph, outputs[0].dest_path, generation.id, session)
@@ -776,23 +793,45 @@ class ComfyVideoExecutor:
                 session.set_progress("leveling_audio", 98)
                 level_clip_audio(outputs[0].dest_path)
         except Exception as exc:
-            self._release(session)
+            self._release(session, None)
             session.fail(exc.detail if isinstance(exc, CapabilityFailedError) else str(exc))
             raise
-        self._release(session)
+        self._release(session, key)
         session.set_progress("complete", 100)
         session.complete(outputs[0].dest_path)
         return None
 
-    def _release(self, session: JobSession) -> None:
+    def _reuses_kept_model(self, key: tuple[str, str, str], free: float | None) -> bool:
+        """OSM: ComfyUI still holds this model from the last clip, and nothing has taken RAM since."""
+        if self._kept != key or free is None or self._kept_free_gb is None:
+            return False
+        return free >= self._kept_free_gb - REUSE_DROP_GB
+
+    def _wait_for_room(self, need: float, session: JobSession) -> float | None:
+        """OSM: after ComfyUI frees its models, wait (a bounded time) for the RAM to come back."""
+        free = self._free_ram_gb()
+        for _ in range(ROOM_WAIT_TRIES):
+            if free is None or free >= need:
+                break
+            if session.wait_cancelled(ROOM_WAIT_SECONDS):
+                raise GenerationCancelledError()
+            free = self._free_ram_gb()
+        return free
+
+    def _release(self, session: JobSession, key: tuple[str, str, str] | None) -> None:
         """Give the GPUs and RAM back as Settings say, before the job ends its slot so the next job
-        does not reach ComfyUI mid-restart. A failed release does not fail a finished clip."""
+        does not reach ComfyUI mid-restart. A failed release does not fail a finished clip.
+        ``key``: the model of a finished clip, remembered when ComfyUI keeps it loaded."""
         session.set_progress("freeing_comfyui", 98)
         try:
-            if not self._release_comfyui("after_job"):
-                logger.info("ComfyUI keeps the video model loaded (Settings: keep loaded).")
+            kept = not self._release_comfyui("after_job")
         except ComfyUIError as exc:
             logger.warning("Could not free ComfyUI after a video job: %s", exc)
+            kept = False
+        if kept:
+            logger.info("ComfyUI keeps the video model loaded (Settings: keep loaded).")
+        self._kept = key if kept else None
+        self._kept_free_gb = self._free_ram_gb() if self._kept else None
 
     def _run(
         self,
