@@ -124,8 +124,9 @@ class _FamilyInfo:
 
 
 FAMILIES: Mapping[ComfyVideoFamily, _FamilyInfo] = {
-    # OSM: up to 15 s (a 15 s dialogue take ran with OSM open, lowest free RAM 5.6 GB).
-    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 15.0, 6, 1.0, 6, "optional", "required", False, True,
+    # OSM: up to 15 s (a 15 s dialogue take ran with OSM open, lowest free RAM 5.6 GB). Fast: 4 steps, as the
+    # DMAD LoRA is trained; a 15 s clip at 4 steps matched 6 steps on the same seed and took 514 s, not 775 s.
+    "h3": _FamilyInfo("MiniMax H3 (picture and sound)", 544, 960, 24, 5.2, 15.0, 6, 1.0, 4, "optional", "required", False, True,
                       voice_slots=3),
     "wan22-i2v": _FamilyInfo("Wan 2.2 image-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 3.5, 4, "required", "none", True, False),
     "wan22-t2v": _FamilyInfo("Wan 2.2 text-to-video 14B", 832, 480, 16, 5.0, 7.5, 20, 4.0, 4, "none", "none", True, False),
