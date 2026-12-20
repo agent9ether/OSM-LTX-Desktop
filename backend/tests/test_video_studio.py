@@ -16,6 +16,9 @@ from services.comfyui.graph import Graph
 from services.features.video.comfy_video import (
     COMFYUI_LOW_MEMORY,
     LTX_AUDIO_VAE,
+    RAM_FLOOR_GB,
+    REUSE_MARGIN_GB,
+    ROOM_WAIT_TRIES,
     ComfyVideoExecutor,
     catalog_models,
     family_of,
@@ -914,3 +917,119 @@ def test_an_h3_voice_file_is_uploaded_and_wired(client, test_state, tmp_path: Pa
     run.execute(_EndSession(run.events))
     voice = next(f"osm/{Path(p).name}" for p in run.fake.uploaded if p.endswith(".wav"))
     assert _h3_voices(run.fake.submitted[0]) == {"ref_audios.ref_audio_0": voice}  # pyright: ignore[reportArgumentType]
+
+
+# --- Reusing the model ComfyUI still holds -----------------------------------------------------
+
+_WAN_Q4 = "Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf"
+
+
+def _wan_need() -> float:
+    return min_free_ram_gb("wan22-i2v", "unet_gguf", _WAN_Q4, 5.0)
+
+
+def _first_clip_kept(client, test_state, tmp_path: Path) -> _Run:
+    """One clip that ComfyUI keeps loaded: 60 GB free before it, 24 GB free after (the model is held)."""
+    run = _Run(client, tmp_path, test_state, ram=[60.0, 24.0], released=False)
+    run.execute(_EndSession(run.events))
+    return run
+
+
+def _second(run: _Run, ram: list[float], released: bool = False, session: FakeJobSession | None = None) -> None:
+    run.ram, run.released_ok = list(ram), released
+    run.events.clear()
+    run.fake.calls.clear()
+    run.execute(session or _EndSession(run.events))
+
+
+def test_a_second_clip_on_the_kept_model_starts_below_the_full_need(client, test_state, tmp_path: Path) -> None:
+    """Bug: a clip on the model ComfyUI still holds is refused for want of RAM the model already uses."""
+    run = _first_clip_kept(client, test_state, tmp_path)
+    assert 24.0 < _wan_need()
+    _second(run, [24.0])
+    assert "submit" in run.fake.calls and "complete" in run.events
+
+
+def test_reusing_the_kept_model_does_not_free_comfyui_first(client, test_state, tmp_path: Path) -> None:
+    """Bug: OSM frees ComfyUI before the clip, throwing away the model it was about to reuse."""
+    run = _first_clip_kept(client, test_state, tmp_path)
+    _second(run, [24.0])
+    assert "release:need_room" not in run.events
+
+
+def test_a_different_model_from_the_kept_one_needs_the_full_amount(client, test_state, tmp_path: Path) -> None:
+    """Bug: any kept model lets the next clip skip the full RAM check, even on another model."""
+    run = _first_clip_kept(client, test_state, tmp_path)
+    run.spec["params"]["model"] = "Wan2.2-I2V-A14B-HighNoise-Q6_K.gguf"  # pyright: ignore[reportIndexIssue]
+    with pytest.raises(CapabilityFailedError) as caught:
+        _second(run, [24.0], session=FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert "release:need_room" in run.events and "submit" not in run.fake.calls
+
+
+def test_a_model_freed_after_its_clip_is_not_treated_as_loaded(client, test_state, tmp_path: Path) -> None:
+    """Bug: the reuse shortcut applies after ComfyUI freed the model (Settings) or the clip failed."""
+    freed = _Run(client, tmp_path, test_state, ram=[60.0, 24.0], released=True)
+    freed.execute(_EndSession(freed.events))
+    with pytest.raises(CapabilityFailedError):
+        _second(freed, [24.0], released=False, session=FakeJobSession())
+    failed = _Run(client, tmp_path, test_state, ram=[60.0, 24.0], released=False)
+    failed.fake.runs = [ComfyRun(state="failed", error="boom")]
+    with pytest.raises(CapabilityFailedError):
+        failed.execute(FakeJobSession())
+    failed.fake.runs = [ComfyRun(state="succeeded", videos=(ComfyOutputImage("OSM_video_00001.mp4", "OSM", "output"),))]
+    with pytest.raises(CapabilityFailedError) as caught:
+        _second(failed, [24.0], session=FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+
+
+def test_reuse_falls_back_to_the_full_check_when_free_ram_has_dropped(client, test_state, tmp_path: Path) -> None:
+    """Bug: something else took RAM since the last clip (it no longer holds just our model), yet reuse applies."""
+    run = _first_clip_kept(client, test_state, tmp_path)
+    with pytest.raises(CapabilityFailedError) as caught:
+        _second(run, [18.0], session=FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert "submit" not in run.fake.calls
+
+
+def test_reuse_below_the_running_room_is_refused(client, test_state, tmp_path: Path) -> None:
+    """Bug: a reused model starts with free RAM below the floor plus the running margin."""
+    run = _Run(client, tmp_path, test_state, ram=[60.0, 9.0], released=False)
+    run.execute(_EndSession(run.events))
+    assert 9.0 < RAM_FLOOR_GB + REUSE_MARGIN_GB
+    with pytest.raises(CapabilityFailedError) as caught:
+        _second(run, [9.0], session=FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert "submit" not in run.fake.calls
+
+
+def test_after_freeing_comfyui_the_clip_waits_for_the_ram_to_come_back(client, test_state, tmp_path: Path) -> None:
+    """Bug: OSM re-reads RAM once, straight after freeing, and refuses before Windows returns it."""
+    run = _Run(client, tmp_path, test_state, ram=[10.0, 12.0, 20.0, 60.0])
+    run.execute(_EndSession(run.events))
+    assert run.events[:5] == ["ram:10", "release:need_room", "ram:12", "ram:20", "ram:60"]
+    assert "submit" in run.fake.calls
+
+
+def test_ram_that_never_comes_back_is_refused_after_a_bounded_wait(client, test_state, tmp_path: Path) -> None:
+    """Bug: when freeing ComfyUI does not bring the RAM back, OSM waits forever."""
+    run = _Run(client, tmp_path, test_state, ram=[10.0])
+    with pytest.raises(CapabilityFailedError) as caught:
+        run.execute(FakeJobSession())
+    assert caught.value.code == COMFYUI_LOW_MEMORY
+    assert run.events.count("ram:10") == ROOM_WAIT_TRIES + 2  # the check, the first re-read, then each wait
+
+
+class _CancelWhileWaiting(FakeJobSession):
+    def wait_cancelled(self, timeout: float) -> bool:
+        self.cancelled = True
+        return True
+
+
+def test_cancelling_while_waiting_for_ram_stops_the_job(client, test_state, tmp_path: Path) -> None:
+    """Bug: a cancel during the wait for RAM is ignored, and the clip starts or keeps waiting."""
+    run = _Run(client, tmp_path, test_state, ram=[10.0])
+    with pytest.raises(GenerationCancelledError):
+        run.execute(_CancelWhileWaiting())
+    assert "submit" not in run.fake.calls
+    assert run.events.count("ram:10") == 2
