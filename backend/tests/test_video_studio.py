@@ -1033,3 +1033,38 @@ def test_cancelling_while_waiting_for_ram_stops_the_job(client, test_state, tmp_
         run.execute(_CancelWhileWaiting())
     assert "submit" not in run.fake.calls
     assert run.events.count("ram:10") == 2
+
+
+# --- H3 fast steps -----------------------------------------------------------------------------
+
+
+def _h3_steps(**fields: object) -> object:
+    params = _params(prompt="Mari smiles", model=H3_GGUF, family="h3", width=544, height=960, **fields)
+    graph = plan_video(params, start_frame=None, references=["osm/mari.png"], seed=3, loras=[_H3_LORA]).graph
+    return _input(graph, _nodes(graph, "BasicScheduler")[0], "steps")
+
+
+def test_an_h3_clip_runs_4_steps_by_default() -> None:
+    """Bug: an H3 clip with no step count still runs 6 steps."""
+    assert _h3_steps() == 4
+
+
+def test_the_catalog_says_4_fast_steps_for_h3(client) -> None:
+    """Bug: the Videos page and the assistant are told 6 steps while the graph runs 4 (or the reverse)."""
+    families = {f["family"]: f for f in client.get("/api/video-studio/catalog").json()["families"]}
+    assert families["h3"]["fastSteps"] == 4 == _h3_steps()
+
+
+def test_a_hand_set_h3_step_count_still_wins() -> None:
+    """Bug: the new default overrides a step count set by hand."""
+    assert _h3_steps(steps=6) == 6
+
+
+def test_other_models_keep_their_step_counts(client) -> None:
+    """Bug: the change lands on another model's row and alters its steps."""
+    families = {f["family"]: (f["steps"], f["fastSteps"]) for f in client.get("/api/video-studio/catalog").json()["families"]}
+    del families["h3"]
+    assert families == {
+        "wan22-i2v": (20, 4), "wan22-t2v": (20, 4), "wan22-ti2v": (20, 4), "wan21-i2v": (20, 4),
+        "wan21-t2v": (25, 4), "ltx25-msr": (8, 8),
+    }
